@@ -1,0 +1,164 @@
+"""Leitura de arquivos CSV e XLSX com detecção de separador e codificação."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pandas as pd
+from openpyxl import load_workbook
+
+SEPARATORS: dict[str, str] = {
+    "auto": "Automático",
+    ";": "Ponto e vírgula ( ; )",
+    ",": "Vírgula ( , )",
+    "\t": "Tabulação",
+    "|": "Barra vertical ( | )",
+}
+ENCODINGS = ["auto", "utf-8-sig", "utf-8", "cp1252", "latin-1"]
+_ENCODING_TRY_ORDER = ["utf-8-sig", "utf-8", "cp1252", "latin-1"]
+
+
+class FileReadError(ValueError):
+    pass
+
+
+@dataclass
+class RawTable:
+    """Tabela lida do arquivo, sem nenhuma transformação de valores (tudo texto)."""
+
+    df: pd.DataFrame
+    filename: str
+    file_type: str  # "csv" | "xlsx"
+    sha256: str
+    separator: str | None = None
+    encoding: str | None = None
+    sheet: str | None = None
+    sheets: list[str] = field(default_factory=list)
+    header_row: int = 0
+
+    @property
+    def columns(self) -> list[str]:
+        return [str(c) for c in self.df.columns]
+
+
+def file_type_from_name(filename: str) -> str:
+    suffix = Path(filename).suffix.lower()
+    if suffix in {".csv", ".txt"}:
+        return "csv"
+    if suffix in {".xlsx", ".xlsm"}:
+        return "xlsx"
+    raise FileReadError(
+        f"Formato não suportado: '{suffix or filename}'. Envie um arquivo .csv ou .xlsx."
+    )
+
+
+def list_sheets(content: bytes) -> list[str]:
+    wb = load_workbook(io.BytesIO(content), read_only=True)
+    try:
+        return list(wb.sheetnames)
+    finally:
+        wb.close()
+
+
+def read_table(
+    content: bytes,
+    filename: str,
+    *,
+    separator: str = "auto",
+    encoding: str = "auto",
+    sheet: str | None = None,
+    header_row: int = 0,
+) -> RawTable:
+    """Lê o conteúdo de um arquivo e devolve uma ``RawTable``.
+
+    ``header_row`` é o índice (0 = primeira linha) da linha de cabeçalho.
+    """
+    if not content:
+        raise FileReadError("O arquivo está vazio.")
+    file_type = file_type_from_name(filename)
+    sha = hashlib.sha256(content).hexdigest()
+
+    if file_type == "csv":
+        text, used_encoding = _decode(content, encoding)
+        sep = detect_separator(text) if separator == "auto" else separator
+        try:
+            df = pd.read_csv(
+                io.StringIO(text),
+                sep=sep,
+                dtype=str,
+                keep_default_na=False,
+                header=header_row,
+                skip_blank_lines=True,
+                engine="python",
+            )
+        except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
+            raise FileReadError(f"Não foi possível ler o CSV: {exc}") from exc
+        table = RawTable(df, filename, "csv", sha, separator=sep, encoding=used_encoding, header_row=header_row)
+    else:
+        try:
+            sheets = list_sheets(content)
+        except Exception as exc:  # arquivo corrompido ou não-xlsx
+            raise FileReadError(f"Não foi possível abrir o Excel: {exc}") from exc
+        chosen = sheet if sheet in sheets else sheets[0]
+        df = pd.read_excel(
+            io.BytesIO(content), sheet_name=chosen, header=header_row, dtype=object, engine="openpyxl"
+        )
+        table = RawTable(df, filename, "xlsx", sha, sheet=chosen, sheets=sheets, header_row=header_row)
+
+    table.df = _tidy(table.df)
+    if table.df.empty:
+        raise FileReadError("O arquivo não possui linhas de dados após o cabeçalho.")
+    return table
+
+
+def read_path(path: str | Path, **kwargs) -> RawTable:
+    path = Path(path)
+    return read_table(path.read_bytes(), path.name, **kwargs)
+
+
+def detect_separator(text: str) -> str:
+    sample = "\n".join(text.splitlines()[:50])
+    try:
+        return csv.Sniffer().sniff(sample, delimiters=";,\t|").delimiter
+    except csv.Error:
+        pass
+    first = sample.splitlines()[0] if sample else ""
+    counts = {sep: first.count(sep) for sep in (";", ",", "\t", "|")}
+    best = max(counts, key=counts.get)
+    return best if counts[best] > 0 else ","
+
+
+def _decode(content: bytes, encoding: str) -> tuple[str, str]:
+    order = _ENCODING_TRY_ORDER if encoding == "auto" else [encoding]
+    for enc in order:
+        try:
+            return content.decode(enc), enc
+        except UnicodeDecodeError:
+            continue
+    raise FileReadError("Não foi possível identificar a codificação do arquivo (tente UTF-8 ou Windows-1252).")
+
+
+def _tidy(df: pd.DataFrame) -> pd.DataFrame:
+    """Remove linhas/colunas totalmente vazias e garante nomes de coluna únicos."""
+    df = df.copy()
+    blank = df.apply(lambda col: col.map(lambda v: v is None or (isinstance(v, float) and v != v) or str(v).strip() == ""))
+    df = df.loc[~blank.all(axis=1), ~blank.all(axis=0)]
+
+    names: list[str] = []
+    seen: dict[str, int] = {}
+    for i, col in enumerate(df.columns):
+        name = str(col).strip()
+        if not name or name.lower().startswith("unnamed:"):
+            name = f"Coluna {i + 1}"
+        if name in seen:
+            seen[name] += 1
+            name = f"{name} ({seen[name]})"
+        else:
+            seen[name] = 1
+        names.append(name)
+    df.columns = names
+    return df.reset_index(drop=True)

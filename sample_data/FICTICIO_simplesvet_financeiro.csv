@@ -1,0 +1,7 @@
+data_lancamento,descricao,cliente,paciente,valor,categoria
+2026-11-03,Recebimento Petlove - consulta,Mariana Albuquerque,Thor,162.00,Recebimento
+2026-11-03,Comissão Petlove,Mariana Albuquerque,Thor,18.00,Comissão
+2026-11-03,Recebimento Petlove - vacina,Ricardo Menezes,Pipoca,108.00,Recebimento
+2026-11-11,Recebimento Petlove - consulta,Camila Duarte,Nina,162.00,Recebimento
+2026-11-21,Recebimento Petlove - cirurgia,Eduardo Rocha,Max,1350.00,Recebimento
+2026-11-21,Comissão Petlove,Eduardo Rocha,Max,150.00,Comissão

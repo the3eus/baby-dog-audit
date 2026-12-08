@@ -1,0 +1,52 @@
+# ---------------------------------------------------------------
+# SEGURANÇA / LGPD — nada de dados reais ou credenciais no Git
+# ---------------------------------------------------------------
+
+# Banco local e dados importados
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+
+# Planilhas e relatórios reais (só os fictícios de sample_data/ são versionados)
+*.csv
+*.xlsx
+*.xls
+*.xlsm
+!sample_data/FICTICIO_*.csv
+!sample_data/FICTICIO_*.xlsx
+
+# Relatórios exportados
+exports/
+relatorios/
+
+# Credenciais e segredos (o sistema não usa nenhum, mas por precaução)
+.env
+.env.*
+*.pem
+*.key
+secrets.toml
+.streamlit/secrets.toml
+credentials*.json
+*credenciais*
+
+# Sessões/estado de navegador (futuro Playwright)
+playwright/.auth/
+storage_state*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+
+# IDE / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
