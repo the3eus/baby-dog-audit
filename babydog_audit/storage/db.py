@@ -20,7 +20,12 @@ from babydog_audit.importers.mapping import NORMALIZED_COLUMNS, ColumnMapping
 from babydog_audit.importers.profiles import PROFILES, ProfileKey
 from babydog_audit.importers.readers import RawTable
 
-DEFAULT_DB_PATH = Path(os.environ.get("BABYDOG_DB_PATH", Path(__file__).resolve().parents[2] / "data" / "babydog_audit.db"))
+DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "babydog_audit.db"
+
+
+def default_db_path() -> Path:
+    """Caminho do banco local. Pode ser alterado pela variável BABYDOG_DB_PATH."""
+    return Path(os.environ.get("BABYDOG_DB_PATH") or DEFAULT_DB_PATH)
 _SCHEMA = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8")
 _RULES_KEY = "regras_auditoria"
 
@@ -58,7 +63,7 @@ def _clean(value: Any) -> Any:
 
 class Database:
     def __init__(self, path: str | Path | None = None) -> None:
-        self.path = Path(path) if path else DEFAULT_DB_PATH
+        self.path = Path(path) if path else default_db_path()
         if str(self.path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._memory_conn: sqlite3.Connection | None = None

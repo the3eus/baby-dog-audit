@@ -120,16 +120,50 @@ def read_path(path: str | Path, **kwargs) -> RawTable:
     return read_table(path.read_bytes(), path.name, **kwargs)
 
 
+def guess_header_row(content: bytes, filename: str, *, separator: str = "auto", encoding: str = "auto",
+                     sheet: str | None = None, max_rows: int = 15) -> int:
+    """Estima a linha do cabeçalho (0 = primeira).
+
+    Relatórios exportados costumam ter linhas de título antes dos nomes das
+    colunas. O cabeçalho é a primeira linha com a maioria das células preenchidas.
+    """
+    try:
+        rows = _first_rows(content, filename, separator, encoding, sheet, max_rows)
+    except Exception:
+        return 0
+    counts = [sum(1 for v in row if v is not None and str(v).strip() != "") for row in rows]
+    if not counts or max(counts) < 2:
+        return 0
+    needed = max(2, -(-max(counts) * 6 // 10))  # 60% do maior número de colunas preenchidas
+    return next((i for i, c in enumerate(counts) if c >= needed), 0)
+
+
+def _first_rows(content, filename, separator, encoding, sheet, max_rows) -> list[list]:
+    if file_type_from_name(filename) == "csv":
+        text, _ = _decode(content, encoding)
+        sep = detect_separator(text) if separator == "auto" else separator
+        lines = [ln for ln in text.splitlines()[: max_rows * 2] if ln.strip()][:max_rows]
+        return list(csv.reader(lines, delimiter=sep))
+    wb = load_workbook(io.BytesIO(content), read_only=True)
+    try:
+        ws = wb[sheet] if sheet in wb.sheetnames else wb[wb.sheetnames[0]]
+        return [list(r) for r in ws.iter_rows(max_row=max_rows, values_only=True)]
+    finally:
+        wb.close()
+
+
 def detect_separator(text: str) -> str:
     sample = "\n".join(text.splitlines()[:50])
     try:
         return csv.Sniffer().sniff(sample, delimiters=";,\t|").delimiter
     except csv.Error:
         pass
-    first = sample.splitlines()[0] if sample else ""
-    counts = {sep: first.count(sep) for sep in (";", ",", "\t", "|")}
-    best = max(counts, key=counts.get)
-    return best if counts[best] > 0 else ","
+    # Fallback: separador presente no maior número de linhas (ignora títulos sem separador).
+    lines = [ln for ln in sample.splitlines() if ln.strip()]
+    scores = {sep: (sum(1 for ln in lines if sep in ln), sum(ln.count(sep) for ln in lines))
+              for sep in (";", ",", "\t", "|")}
+    best = max(scores, key=scores.get)
+    return best if scores[best][0] > 0 else ","
 
 
 def _decode(content: bytes, encoding: str) -> tuple[str, str]:

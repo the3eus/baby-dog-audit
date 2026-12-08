@@ -180,3 +180,13 @@ def test_apply_mapping_normalizes_and_flags_invalid_rows():
 def test_missing_information_summary():
     msgs = missing_information_summary(PROFILES[ProfileKey.PL_HISTORICO], ColumnMapping(columns={"paciente": "x", "data": "y"}))
     assert any(m.startswith("Nome do tutor (recomendado)") for m in msgs)
+
+
+def test_guess_header_row_skips_title_lines():
+    from babydog_audit.importers.readers import guess_header_row
+
+    xlsx = _xlsx_bytes([["Pet", "Tutor", "Valor"], ["Thor", "Mariana", 180.0]], title="Relatório de atendimentos")
+    assert guess_header_row(xlsx, "rel.xlsx") == 1
+    csv_bytes = "Relatório gerado em 01/12\n\nPet;Tutor;Valor\nThor;Mariana;180\n".encode()
+    assert guess_header_row(csv_bytes, "rel.csv") == 1  # linhas em branco não contam
+    assert guess_header_row("Pet;Tutor\nThor;Mariana\n".encode(), "a.csv") == 0

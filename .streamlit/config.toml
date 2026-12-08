@@ -2,7 +2,7 @@
 # e a telemetria do Streamlit fica desligada (nenhum dado sai do computador).
 [server]
 address = "localhost"
-headless = true
+headless = false
 maxUploadSize = 50
 
 [browser]
