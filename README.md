@@ -70,6 +70,8 @@ pip install -r requirements.txt
 
 No Windows, o arquivo `iniciar_windows.bat` faz os passos acima e abre o programa com um duplo clique.
 
+**Windows sem Python instalado:** use a versão portátil. Rode `scripts/empacotar_windows.sh` em Linux ou macOS para gerar `dist/BabyDogAudit_Windows.zip`, que já traz o Python 3.12 e todas as dependências. No Windows, descompacte em Documentos e dê duplo clique em `INICIAR_BABY_DOG_AUDIT.bat`. Nada é instalado no computador.
+
 ## Executar
 
 ```bash
