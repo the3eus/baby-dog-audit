@@ -92,8 +92,11 @@ def test_dashboard_metrics(db):
 
 def test_no_credentials_columns_in_schema(db):
     with db.connect() as conn:
-        cols = [r[1].lower() for t in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
-                for r in conn.execute(f"PRAGMA table_info({t[0]})")]
+        cols = [
+            r[1].lower()
+            for t in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            for r in conn.execute(f"PRAGMA table_info({t[0]})")
+        ]
     assert not any(word in c for c in cols for word in ("senha", "password", "token", "credencial"))
 
 
@@ -108,8 +111,17 @@ def test_excel_export_contains_required_columns(db):
     assert "FICTÍCIOS" in str(wb["Resumo"]["B1"].value)
     ws = wb["Ocorrências"]
     headers = [c.value for c in ws[1]]
-    for required in ["Paciente", "Tutor", "Data", "Veterinário", "Serviço", "Valor SimplesVet", "Valor Petlove",
-                     "Tipo de divergência", "Status da revisão"]:
+    for required in [
+        "Paciente",
+        "Tutor",
+        "Data",
+        "Veterinário",
+        "Serviço",
+        "Valor SimplesVet",
+        "Valor Petlove",
+        "Tipo de divergência",
+        "Status da revisão",
+    ]:
         assert required in headers
     assert headers == [label for _, label in EXPORT_COLUMNS]
     assert ws.max_row == len(occ) + 1
@@ -138,7 +150,9 @@ INSERT INTO revisoes (id, ocorrencia_id, decisao, comentario) VALUES (1, 1, 'ERR
 
 
 def _all_rows(conn):
-    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+    tables = [
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    ]
     return {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY 1")] for t in tables}
 
 
@@ -175,7 +189,9 @@ def test_batch_excel_shows_file_page_and_what_was_left_out(db):
     result = run_pdf_demo(db)
     audit = db.get_audit(result.audits[AuditType.OPERACIONAL])
     content = export_audit_to_excel(
-        db.load_occurrences(audit["id"]), audit, files=db.get_batch(result.batch_id)["arquivos"],
+        db.load_occurrences(audit["id"]),
+        audit,
+        files=db.get_batch(result.batch_id)["arquivos"],
         out_of_period=db.load_out_of_period(audit["id"]),
     )
     wb = load_workbook(io.BytesIO(content))

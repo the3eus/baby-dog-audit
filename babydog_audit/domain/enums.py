@@ -116,10 +116,6 @@ class ReviewDecision(StrEnum):
     def label(self) -> str:
         return REVIEW_LABELS[self]
 
-    @property
-    def is_final(self) -> bool:
-        return self not in (ReviewDecision.PENDENTE, ReviewDecision.NECESSITA_INVESTIGACAO)
-
 
 REVIEW_LABELS: dict[ReviewDecision, str] = {
     ReviewDecision.PENDENTE: "Pendente",

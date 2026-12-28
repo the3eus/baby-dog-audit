@@ -19,27 +19,67 @@ from babydog_audit.importers.mapping import ColumnMapping
 _OP, _FIN = AuditType.OPERACIONAL, AuditType.FINANCEIRA
 
 # Associação de colunas de cada layout inventado
-_SV_ATENDIMENTOS = ColumnMapping({
-    "id_externo": "Código", "data": "Data", "paciente": "Animal", "tutor": "Responsável",
-    "veterinario": "Profissional", "procedimento": "Serviço", "valor": "Valor", "status": "Situação",
-}, date_format="%d/%m/%Y")
-_SV_FINANCEIRO = ColumnMapping({
-    "data": "Lançamento", "procedimento": "Descrição", "tutor": "Cliente", "paciente": "Animal", "valor": "Valor",
-    "natureza_valor": "Categoria",
-}, date_format="%d/%m/%Y")
-_PL_HISTORICO = ColumnMapping({
-    "id_externo": "Guia", "data": "Data Atendimento", "paciente": "Nome do Pet", "tutor": "Tutor",
-    "veterinario": "Veterinário", "procedimento": "Procedimento", "valor": "Valor (R$)",
-    "coparticipacao": "Coparticipação (R$)", "status": "Status",
-}, date_format="%d/%m/%Y")
-_PL_GLOSA = ColumnMapping({
-    "id_externo": "Guia", "data": "Data Atendimento", "paciente": "Nome do Pet", "tutor": "Tutor",
-    "procedimento": "Procedimento", "valor": "Valor recusado (R$)",
-}, {"status": StatusAtendimento.GLOSADO.value}, "%d/%m/%Y")
-_PL_FINANCEIRO = ColumnMapping({
-    "data": "Data", "paciente": "Pet", "tutor": "Tutor", "procedimento": "Serviço", "valor": "Valor (R$)",
-    "natureza_valor": "Tipo de valor",
-}, date_format="%d/%m/%Y")
+_SV_ATENDIMENTOS = ColumnMapping(
+    {
+        "id_externo": "Código",
+        "data": "Data",
+        "paciente": "Animal",
+        "tutor": "Responsável",
+        "veterinario": "Profissional",
+        "procedimento": "Serviço",
+        "valor": "Valor",
+        "status": "Situação",
+    },
+    date_format="%d/%m/%Y",
+)
+_SV_FINANCEIRO = ColumnMapping(
+    {
+        "data": "Lançamento",
+        "procedimento": "Descrição",
+        "tutor": "Cliente",
+        "paciente": "Animal",
+        "valor": "Valor",
+        "natureza_valor": "Categoria",
+    },
+    date_format="%d/%m/%Y",
+)
+_PL_HISTORICO = ColumnMapping(
+    {
+        "id_externo": "Guia",
+        "data": "Data Atendimento",
+        "paciente": "Nome do Pet",
+        "tutor": "Tutor",
+        "veterinario": "Veterinário",
+        "procedimento": "Procedimento",
+        "valor": "Valor (R$)",
+        "coparticipacao": "Coparticipação (R$)",
+        "status": "Status",
+    },
+    date_format="%d/%m/%Y",
+)
+_PL_GLOSA = ColumnMapping(
+    {
+        "id_externo": "Guia",
+        "data": "Data Atendimento",
+        "paciente": "Nome do Pet",
+        "tutor": "Tutor",
+        "procedimento": "Procedimento",
+        "valor": "Valor recusado (R$)",
+    },
+    {"status": StatusAtendimento.GLOSADO.value},
+    "%d/%m/%Y",
+)
+_PL_FINANCEIRO = ColumnMapping(
+    {
+        "data": "Data",
+        "paciente": "Pet",
+        "tutor": "Tutor",
+        "procedimento": "Serviço",
+        "valor": "Valor (R$)",
+        "natureza_valor": "Tipo de valor",
+    },
+    date_format="%d/%m/%Y",
+)
 
 DEMO_PDFS: list[tuple[str, Source, AuditType, ColumnMapping]] = [
     ("FICTICIO_simplesvet_atendimentos_1.pdf", Source.SIMPLESVET, _OP, _SV_ATENDIMENTOS),

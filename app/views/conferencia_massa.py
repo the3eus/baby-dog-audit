@@ -34,8 +34,10 @@ from babydog_audit.normalization.money import format_brl
 FILE_TYPES = ["pdf", "xlsx", "csv"]
 NO_FILTER = "— sem filtro —"
 CONTROL_ICON = {
-    ControlResult.CONFERE: "✅", ControlResult.NAO_CONFERE: "❌",
-    ControlResult.SEM_TOTAL: "➖", ControlResult.NAO_VERIFICADO: "➖",
+    ControlResult.CONFERE: "✅",
+    ControlResult.NAO_CONFERE: "❌",
+    ControlResult.SEM_TOTAL: "➖",
+    ControlResult.NAO_VERIFICADO: "➖",
 }
 
 db = get_db()
@@ -80,7 +82,9 @@ uploads = {
         (f.name, f.getvalue())
         for f in box.file_uploader(
             f"PDFs do {source.label}" if source == Source.SIMPLESVET else f"PDFs da {source.label}",
-            type=FILE_TYPES, accept_multiple_files=True, key=f"bulk_{source}_{state['bulk_upload_id']}",
+            type=FILE_TYPES,
+            accept_multiple_files=True,
+            key=f"bulk_{source}_{state['bulk_upload_id']}",
         )
     ]
     for source, box in zip((Source.SIMPLESVET, Source.PETLOVE), boxes, strict=True)
@@ -92,7 +96,10 @@ if not any(uploads.values()):
 configs = load_layouts(db)
 with st.status("Lendo os arquivos...", expanded=False) as reading:
     files = read_files(
-        uploads[Source.SIMPLESVET], uploads[Source.PETLOVE], known=configs.values(), cache=state["bulk_reads"],
+        uploads[Source.SIMPLESVET],
+        uploads[Source.PETLOVE],
+        known=configs.values(),
+        cache=state["bulk_reads"],
         progress=lambda done, total, name: reading.update(label=f"Lendo {done} de {total}: {name}" if name else None),
     )
     reading.update(label=f"{len(files)} arquivo(s) verificados", state="complete")
@@ -102,7 +109,9 @@ to_confirm = {k: c for k, c in configs.items() if k not in state["bulk_editing"]
 
 def _prepare() -> PreparedBatch:
     """Refaz a preparação só quando os arquivos ou as associações mudam, não a cada clique."""
-    key = repr([(f.source, f.sha256, f.filename, f.status) for f in files]) + repr(sorted(map(repr, to_confirm.values())))
+    key = repr([(f.source, f.sha256, f.filename, f.status) for f in files]) + repr(
+        sorted(map(repr, to_confirm.values()))
+    )
     if state.get("bulk_prepared_key") != key:
         with st.spinner("Preparando os registros..."):
             state["bulk_prepared"] = prepare_batch(files, to_confirm)
@@ -118,19 +127,25 @@ def _files_table() -> pd.DataFrame:
     for i, f in enumerate(files):
         p = batch.prepared.get(i)
         control = p.control if p else None
-        rows.append({
-            "Sistema": f.source.label,
-            "Arquivo": f.filename,
-            "Situação": {"Pronto": "✅ ", "Não entrou": "❌ ", "Só traz o total": "❌ "}.get(file_situation(f, p), "➖ ")
-            + file_situation(f, p),
-            "Total do PDF": f"{CONTROL_ICON[control.result]} {control.result.label}" if control else "—",
-            "Registros": str(len(f.raw.df)) if f.raw else "—",
-            "Soma lida": format_brl(control.total) if control and control.total is not None else "—",
-            "Total impresso": format_brl(control.declared_total) if control and control.declared_total is not None else "—",
-            "Já em outro arquivo": str(p.repeated) if p else "—",
-            "Fora do filtro": str(p.filtered_out) if p else "—",
-            "Observações": " ".join(file_notes(f, p)),
-        })
+        rows.append(
+            {
+                "Sistema": f.source.label,
+                "Arquivo": f.filename,
+                "Situação": {"Pronto": "✅ ", "Não entrou": "❌ ", "Só traz o total": "❌ "}.get(
+                    file_situation(f, p), "➖ "
+                )
+                + file_situation(f, p),
+                "Total do PDF": f"{CONTROL_ICON[control.result]} {control.result.label}" if control else "—",
+                "Registros": str(len(f.raw.df)) if f.raw else "—",
+                "Soma lida": format_brl(control.total) if control and control.total is not None else "—",
+                "Total impresso": format_brl(control.declared_total)
+                if control and control.declared_total is not None
+                else "—",
+                "Já em outro arquivo": str(p.repeated) if p else "—",
+                "Fora do filtro": str(p.filtered_out) if p else "—",
+                "Observações": " ".join(file_notes(f, p)),
+            }
+        )
     return pd.DataFrame(rows)
 
 
@@ -138,7 +153,10 @@ table = _files_table()
 if not any(p.filtered_out for p in batch.prepared.values()):
     table = table.drop(columns="Fora do filtro")  # só ocupa espaço quando nenhum filtro tirou linhas
 st.dataframe(
-    table, hide_index=True, width="stretch", height=38 + 35 * min(len(table), 25),
+    table,
+    hide_index=True,
+    width="stretch",
+    height=38 + 35 * min(len(table), 25),
     column_config={
         "Arquivo": st.column_config.TextColumn(width=290),
         "Observações": st.column_config.TextColumn(width="large"),
@@ -146,7 +164,7 @@ st.dataframe(
         "Total impresso": st.column_config.TextColumn(width=110),
         "Total do PDF": st.column_config.TextColumn(
             width=130,
-            help="Compara o que foi lido com os totais impressos no próprio PDF. Se confere, nenhuma linha se perdeu."
+            help="Compara o que foi lido com os totais impressos no próprio PDF. Se confere, nenhuma linha se perdeu.",
         ),
         "Já em outro arquivo": st.column_config.TextColumn(
             help="Registros iguais aos de outro arquivo do mesmo sistema. Foram contados uma vez só."
@@ -154,8 +172,11 @@ st.dataframe(
     },
 )
 
-wrong = [(f, batch.prepared[i].control) for i, f in enumerate(files)
-         if i in batch.prepared and batch.prepared[i].control.result == ControlResult.NAO_CONFERE]
+wrong = [
+    (f, batch.prepared[i].control)
+    for i, f in enumerate(files)
+    if i in batch.prepared and batch.prepared[i].control.result == ControlResult.NAO_CONFERE
+]
 if wrong:
     st.error(
         "**O total não confere.** A leitura pode ter perdido ou repetido linhas nestes arquivos:\n\n"
@@ -176,7 +197,9 @@ if skipped:
 # ======================================================================
 # 2) Layouts novos
 # ======================================================================
-def _plan_filter_field(group: LayoutGroup, df: pd.DataFrame, current: LayoutConfig | None, key: str) -> PlanFilter | None:
+def _plan_filter_field(
+    group: LayoutGroup, df: pd.DataFrame, current: LayoutConfig | None, key: str
+) -> PlanFilter | None:
     if current:
         saved = current.filter_for(group.files[0].raw)
     else:
@@ -185,16 +208,17 @@ def _plan_filter_field(group: LayoutGroup, df: pd.DataFrame, current: LayoutConf
     st.caption(
         "O relatório do SimplesVet costuma trazer também os clientes particulares. Se uma coluna mostra o convênio, "
         "a forma de pagamento ou a categoria, use-a para ficar só com os atendimentos do plano."
-        if group.source == Source.SIMPLESVET else
-        "Use só se este relatório misturar atendimentos do plano com outros."
+        if group.source == Source.SIMPLESVET
+        else "Use só se este relatório misturar atendimentos do plano com outros."
     )
     c1, c2 = st.columns([1, 2])
     options = [NO_FILTER, *df.columns]
     column = c1.selectbox("Coluna", options, index=options.index(saved.column) if saved else 0, key=f"{key}_fcol")
     if column == NO_FILTER:
         return None
-    text = c2.text_input("Precisa conter (separe por vírgula)", value=", ".join(saved.terms) if saved else "Petlove",
-                         key=f"{key}_fterms")
+    text = c2.text_input(
+        "Precisa conter (separe por vírgula)", value=", ".join(saved.terms) if saved else "Petlove", key=f"{key}_fterms"
+    )
     terms = tuple(t.strip() for t in text.split(",") if t.strip())
     if not terms:
         st.warning("Escreva pelo menos um texto, ou escolha “sem filtro”.")
@@ -206,7 +230,9 @@ def _plan_filter_field(group: LayoutGroup, df: pd.DataFrame, current: LayoutConf
         shown = ", ".join(f"{md(v)} ({n})" for v, n in items[:6])
         return shown + (f" e mais {len(items) - 6} valores" if len(items) > 6 else "") or "nenhum"
 
-    st.markdown(f"Ficam **{sum(n for _, n in kept)}**: {values(kept)}  \nSaem **{sum(n for _, n in dropped)}**: {values(dropped)}")
+    st.markdown(
+        f"Ficam **{sum(n for _, n in kept)}**: {values(kept)}  \nSaem **{sum(n for _, n in dropped)}**: {values(dropped)}"
+    )
     return plan_filter
 
 
@@ -216,7 +242,9 @@ def _confirm_layout(group: LayoutGroup) -> None:
     raw = sample.raw
     key = f"bulk_{group.source}_{group.signature[:12]}"
     with st.container(border=True):
-        names = ", ".join(f.filename for f in group.files[:4]) + (f" e mais {len(group.files) - 4}" if len(group.files) > 4 else "")
+        names = ", ".join(f.filename for f in group.files[:4]) + (
+            f" e mais {len(group.files) - 4}" if len(group.files) > 4 else ""
+        )
         st.markdown(f"**{group.source.label}: {len(group.files)} arquivo(s) com este formato**  \n{md(names)}")
         st.dataframe(raw.df.head(5), hide_index=True, width="stretch")
 
@@ -224,14 +252,18 @@ def _confirm_layout(group: LayoutGroup) -> None:
         types = list(AuditType)
         c1, c2 = st.columns(2)
         audit_type = c1.radio(
-            "Tipo de relatório", types, index=types.index(current.audit_type if current else guessed),
-            format_func=lambda t: {"OPERACIONAL": "Atendimentos", "FINANCEIRA": "Financeiro"}[t.value], horizontal=True,
+            "Tipo de relatório",
+            types,
+            index=types.index(current.audit_type if current else guessed),
+            format_func=lambda t: {"OPERACIONAL": "Atendimentos", "FINANCEIRA": "Financeiro"}[t.value],
+            horizontal=True,
             key=f"{key}_type",
         )
         c1.caption(f"↳ sugestão, confira. {md(reason)}")
         glosa = group.source == Source.PETLOVE and c2.checkbox(
             "Este é o Extrato de glosa (tudo nele foi recusado pela Petlove)",
-            value=bool(current and current.is_glosa), key=f"{key}_glosa",
+            value=bool(current and current.is_glosa),
+            key=f"{key}_glosa",
         )
 
         profile = profile_for(group.source, audit_type)
@@ -243,13 +275,20 @@ def _confirm_layout(group: LayoutGroup) -> None:
             defaults = suggest_columns(raw, profile)
             origin, constants, date_format = dict.fromkeys(defaults, "sugestão, confira"), {}, "auto"
         mapping = mapping_fields(
-            profile, raw.columns, defaults, origin, f"{key}_{audit_type}", constants=constants, date_format=date_format,
+            profile,
+            raw.columns,
+            defaults,
+            origin,
+            f"{key}_{audit_type}",
+            constants=constants,
+            date_format=date_format,
             hidden=("status",) if glosa else (),
         )
         if glosa:
             mapping = ColumnMapping(
                 {f: c for f, c in mapping.columns.items() if f != "status"},
-                {**mapping.constants, "status": StatusAtendimento.GLOSADO.value}, mapping.date_format,
+                {**mapping.constants, "status": StatusAtendimento.GLOSADO.value},
+                mapping.date_format,
             )
         plan_filter = _plan_filter_field(group, raw.df, current, key)
 
@@ -281,11 +320,16 @@ if confirmed:
         for g in confirmed:
             c1, c2 = st.columns([5, 1], vertical_alignment="center")
             shown = {k: c for k, c in header_keys(g.columns).items()}
-            pairs = ", ".join(f"{md(CANONICAL_FIELDS[field].label)}: **{md(shown.get(k, k))}**" for field, k in g.config.mapping.columns.items())
+            pairs = ", ".join(
+                f"{md(CANONICAL_FIELDS[field].label)}: **{md(shown.get(k, k))}**"
+                for field, k in g.config.mapping.columns.items()
+            )
             extra = " · Extrato de glosa" if g.config.is_glosa else ""
             if g.config.plan_filter:
                 extra += f" · só linhas com “{md(', '.join(g.config.plan_filter.terms))}”"
-            c1.markdown(f"**{g.source.label}, {g.config.audit_type.label.lower()}** ({len(g.files)} arquivo(s)){extra}  \n{pairs}")
+            c1.markdown(
+                f"**{g.source.label}, {g.config.audit_type.label.lower()}** ({len(g.files)} arquivo(s)){extra}  \n{pairs}"
+            )
             if c2.button("Corrigir", key=f"edit_{g.source}_{g.signature[:12]}", width="stretch"):
                 state["bulk_editing"].add((g.source, g.signature))
                 st.rerun()
@@ -311,16 +355,20 @@ for comparison in comparable:
         )
 if any(not c.periods.same for c in comparable):
     limit = st.toggle(
-        "Conferir só o período que os dois sistemas têm em comum", value=True, key="bulk_limit",
+        "Conferir só o período que os dois sistemas têm em comum",
+        value=True,
+        key="bulk_limit",
         help="Desligado, tudo o que estiver fora do período comum aparece como ausente no outro sistema.",
     )
 separate_private = False
 if comparable:
     default = batch.private_sales_default
     separate_private = st.toggle(
-        "O PDF do SimplesVet inclui atendimentos particulares", value=default, key=f"bulk_private_{default}",
+        "O PDF do SimplesVet inclui atendimentos particulares",
+        value=default,
+        key=f"bulk_private_{default}",
         help="Pacientes que não aparecem em nenhum arquivo da Petlove ficam separados como “provável particular”, "
-             "em vez de virarem divergência. Vale só para esta conferência.",
+        "em vez de virarem divergência. Vale só para esta conferência.",
     )
 for notice in [] if batch.pending else batch.notices(limit):
     st.info(md(notice))

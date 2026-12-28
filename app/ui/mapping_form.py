@@ -31,7 +31,11 @@ def mapping_fields(
     chosen: dict[str, str] = {}
     fixed: dict[str, str] = {}
     initial = constants or {}
-    groups = [("Obrigatórios", profile.obrigatorios), ("Recomendados", profile.recomendados), ("Opcionais", profile.opcionais)]
+    groups = [
+        ("Obrigatórios", profile.obrigatorios),
+        ("Recomendados", profile.recomendados),
+        ("Opcionais", profile.opcionais),
+    ]
     for title, fields in groups:
         fields = [f for f in fields if f not in hidden]
         if not fields:
@@ -45,18 +49,31 @@ def mapping_fields(
             with cols[i % 3]:
                 if f == "natureza_valor":
                     modes = ["Coluna do arquivo", "Mesmo valor para o arquivo inteiro"]
-                    mode = st.radio(label, modes, index=1 if initial.get(f) else 0, key=f"{key_prefix}_{f}_mode",
-                                    help=spec.descricao)
+                    mode = st.radio(
+                        label,
+                        modes,
+                        index=1 if initial.get(f) else 0,
+                        key=f"{key_prefix}_{f}_mode",
+                        help=spec.descricao,
+                    )
                     if mode == modes[0]:
-                        column = st.selectbox("Coluna da natureza", options, index=index, key=f"{key_prefix}_{f}",
-                                              label_visibility="collapsed")
+                        column = st.selectbox(
+                            "Coluna da natureza",
+                            options,
+                            index=index,
+                            key=f"{key_prefix}_{f}",
+                            label_visibility="collapsed",
+                        )
                         if column != NOT_MAPPED:
                             chosen[f] = column
                     else:
                         values = [n.value for n in NaturezaValor]
                         fixed[f] = st.selectbox(
-                            "Natureza", values, index=values.index(initial[f]) if initial.get(f) in values else 0,
-                            format_func=lambda v: NaturezaValor(v).label, key=f"{key_prefix}_{f}_const",
+                            "Natureza",
+                            values,
+                            index=values.index(initial[f]) if initial.get(f) in values else 0,
+                            format_func=lambda v: NaturezaValor(v).label,
+                            key=f"{key_prefix}_{f}_const",
                             label_visibility="collapsed",
                         )
                     continue
@@ -68,7 +85,10 @@ def mapping_fields(
 
     formats = list(DATE_FORMATS)
     chosen_format = st.selectbox(
-        "Formato das datas", formats, format_func=DATE_FORMATS.get,
-        index=formats.index(date_format) if date_format in formats else 0, key=f"{key_prefix}_datefmt",
+        "Formato das datas",
+        formats,
+        format_func=DATE_FORMATS.get,
+        index=formats.index(date_format) if date_format in formats else 0,
+        key=f"{key_prefix}_datefmt",
     )
     return ColumnMapping(columns=chosen, constants=fixed, date_format=chosen_format)

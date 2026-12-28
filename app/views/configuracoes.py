@@ -18,12 +18,24 @@ rules = db.load_rules()
 with st.form("rules_form"):
     st.subheader("Tolerâncias")
     c1, c2, c3 = st.columns(3)
-    date_tol = c1.number_input("Tolerância de datas (dias)", 0, 60, rules.date_tolerance_days,
-                               help="Registros com datas mais distantes que isso nunca são pareados.")
-    val_abs = c2.number_input("Tolerância de valor (R$)", 0.0, 10000.0, float(rules.value_tolerance_abs), step=0.01,
-                              format="%.2f")
-    val_pct = c3.number_input("Tolerância de valor (%)", 0.0, 100.0, float(rules.value_tolerance_pct), step=0.5,
-                              help="Vale a maior entre a tolerância em R$ e em %.")
+    date_tol = c1.number_input(
+        "Tolerância de datas (dias)",
+        0,
+        60,
+        rules.date_tolerance_days,
+        help="Registros com datas mais distantes que isso nunca são pareados.",
+    )
+    val_abs = c2.number_input(
+        "Tolerância de valor (R$)", 0.0, 10000.0, float(rules.value_tolerance_abs), step=0.01, format="%.2f"
+    )
+    val_pct = c3.number_input(
+        "Tolerância de valor (%)",
+        0.0,
+        100.0,
+        float(rules.value_tolerance_pct),
+        step=0.5,
+        help="Vale a maior entre a tolerância em R$ e em %.",
+    )
 
     st.subheader("Níveis de correspondência (pontuação 0–100)")
     l1, l2, l3 = st.columns(3)
@@ -38,9 +50,18 @@ with st.form("rules_form"):
     st.subheader("Peso de cada campo")
     w = rules.weights
     wc = st.columns(len(DEFAULT_WEIGHTS))
-    labels = {"paciente": "Paciente", "tutor": "Tutor", "data": "Data", "procedimento": "Procedimento",
-              "veterinario": "Veterinário", "valor": "Valor"}
-    weights = {k: wc[i].number_input(labels[k], 0.0, 100.0, float(w.get(k, v))) for i, (k, v) in enumerate(DEFAULT_WEIGHTS.items())}
+    labels = {
+        "paciente": "Paciente",
+        "tutor": "Tutor",
+        "data": "Data",
+        "procedimento": "Procedimento",
+        "veterinario": "Veterinário",
+        "valor": "Valor",
+    }
+    weights = {
+        k: wc[i].number_input(labels[k], 0.0, 100.0, float(w.get(k, v)))
+        for i, (k, v) in enumerate(DEFAULT_WEIGHTS.items())
+    }
 
     s1, s2 = st.columns([1, 4])
     save = s1.form_submit_button("Salvar regras", type="primary")
@@ -86,11 +107,20 @@ eqs = db.list_equivalences()
 if eqs.empty:
     st.info("Nenhuma equivalência cadastrada.")
 else:
-    st.dataframe(eqs.rename(columns={"id": "Nº", "termo_a": "Termo A", "termo_b": "Termo B", "criado_em": "Criado em"}),
-                 hide_index=True, width="stretch")
-    rem = st.selectbox("Remover equivalência", [None, *eqs["id"].tolist()],
-                       format_func=lambda i: "—" if i is None else
-                       f"nº {i}: {eqs.set_index('id').loc[i, 'termo_a']} = {eqs.set_index('id').loc[i, 'termo_b']}")
+    st.dataframe(
+        eqs.rename(columns={"id": "Nº", "termo_a": "Termo A", "termo_b": "Termo B", "criado_em": "Criado em"}),
+        hide_index=True,
+        width="stretch",
+    )
+    rem = st.selectbox(
+        "Remover equivalência",
+        [None, *eqs["id"].tolist()],
+        format_func=lambda i: (
+            "—"
+            if i is None
+            else f"nº {i}: {eqs.set_index('id').loc[i, 'termo_a']} = {eqs.set_index('id').loc[i, 'termo_b']}"
+        ),
+    )
     if rem is not None and st.button("Remover"):
         db.delete_equivalence(int(rem))
         st.rerun()

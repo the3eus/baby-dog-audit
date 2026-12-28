@@ -12,8 +12,16 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from babydog_audit.bulk.control import ControlResult
-from babydog_audit.domain.enums import DIVERGENCE_COLORS, DivergenceType, MatchLevel, ReviewDecision, Severity, Source
+from babydog_audit.domain.enums import (
+    DIVERGENCE_COLORS,
+    DivergenceType,
+    MatchLevel,
+    ReviewDecision,
+    Severity,
+    Source,
+)
 from babydog_audit.normalization.dates import format_date_br
+from babydog_audit.normalization.missing import is_null
 from babydog_audit.normalization.money import format_brl
 
 EXPORT_COLUMNS: list[tuple[str, str]] = [
@@ -68,34 +76,38 @@ def batch_files_frame(files: pd.DataFrame) -> pd.DataFrame:
     """Arquivos de uma conferência em massa, com rótulos em português (tela e Excel)."""
 
     def money(value: Any) -> str:
-        return "—" if value is None or value != value else format_brl(value)
+        return "—" if pd.isna(value) else format_brl(value)
 
-    return pd.DataFrame({
-        "Sistema": files["origem"].map(lambda v: Source(v).label),
-        "Arquivo": files["arquivo"],
-        "Situação": files["situacao"],
-        "Total do PDF": files["conferencia"].map(lambda v: ControlResult(v).label if isinstance(v, str) else "—"),
-        "Registros": files["registros"],
-        "Soma lida": files["soma_valores"].map(money),
-        "Total impresso": files["total_pdf"].map(money),
-        "Já em outro arquivo": files["repetidos"],
-        "Fora do filtro": files["fora_do_filtro"],
-        "Observações": files["observacoes"].map(lambda v: v if isinstance(v, str) else ""),
-    })
+    return pd.DataFrame(
+        {
+            "Sistema": files["origem"].map(lambda v: Source(v).label),
+            "Arquivo": files["arquivo"],
+            "Situação": files["situacao"],
+            "Total do PDF": files["conferencia"].map(lambda v: ControlResult(v).label if isinstance(v, str) else "—"),
+            "Registros": files["registros"],
+            "Soma lida": files["soma_valores"].map(money),
+            "Total impresso": files["total_pdf"].map(money),
+            "Já em outro arquivo": files["repetidos"],
+            "Fora do filtro": files["fora_do_filtro"],
+            "Observações": files["observacoes"].map(lambda v: v if isinstance(v, str) else ""),
+        }
+    )
 
 
 def out_of_period_frame(records: pd.DataFrame) -> pd.DataFrame:
     """Registros que ficaram fora do período comum aos dois sistemas."""
-    return pd.DataFrame({
-        "Sistema": records["origem"].map(lambda v: Source(v).label),
-        "Data": records["data"].map(format_date_br),
-        "Paciente": records["paciente"],
-        "Tutor": records["tutor"],
-        "Serviço": records["procedimento"],
-        "Valor": records["valor"].map(lambda v: format_brl(v) if pd.notna(v) else "—"),
-        "Arquivo": records["arquivo"],
-        "Página": records["pagina"],
-    })
+    return pd.DataFrame(
+        {
+            "Sistema": records["origem"].map(lambda v: Source(v).label),
+            "Data": records["data"].map(format_date_br),
+            "Paciente": records["paciente"],
+            "Tutor": records["tutor"],
+            "Serviço": records["procedimento"],
+            "Valor": records["valor"].map(lambda v: format_brl(v) if pd.notna(v) else "—"),
+            "Arquivo": records["arquivo"],
+            "Página": records["pagina"],
+        }
+    )
 
 
 def _batch_rows(info: dict[str, Any]) -> list[tuple[str, Any]]:
@@ -106,8 +118,11 @@ def _batch_rows(info: dict[str, Any]) -> list[tuple[str, Any]]:
         ("Período Petlove", period["PETLOVE"]),
         ("Período conferido", period["comum"] if period["limitado"] else "Tudo, mesmo fora do período comum"),
     ]
-    for key, label in (("fora_do_periodo", "Fora do período comum"), ("repetidos", "Já estavam em outro arquivo"),
-                       ("fora_do_filtro", "Fora do filtro do plano")):
+    for key, label in (
+        ("fora_do_periodo", "Fora do período comum"),
+        ("repetidos", "Já estavam em outro arquivo"),
+        ("fora_do_filtro", "Fora do filtro do plano"),
+    ):
         rows += [(f"{label} ({Source(s).label})", n) for s, n in info[key].items()]
     return [*rows, ("Trocados pelo extrato de glosa (Petlove)", info["trocados_por_glosa"])]
 
@@ -216,7 +231,7 @@ def _add_sheet(wb: Workbook, title: str, frame: pd.DataFrame) -> None:
 
 
 def _to_date(v: Any) -> date | None:
-    if v is None or (isinstance(v, float) and v != v):
+    if is_null(v):
         return None
     if isinstance(v, datetime):
         return v.date()
@@ -229,9 +244,7 @@ def _to_date(v: Any) -> date | None:
 
 
 def _cell(v: Any) -> Any:
-    if v is None:
-        return None
-    if isinstance(v, float) and v != v:
+    if is_null(v):
         return None
     if hasattr(v, "item"):
         return v.item()

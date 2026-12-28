@@ -7,13 +7,13 @@ import streamlit as st
 
 from app.ui.batch import batch_summary
 from app.ui.components import (
+    OCCURRENCE_COLUMN_CONFIG,
     audit_selector,
     badge_html,
     components_bars,
     fictitious_banner,
     get_db,
     kpi_grid,
-    OCCURRENCE_COLUMN_CONFIG,
     no_audit_message,
     occurrences_for_display,
     page_header,
@@ -118,9 +118,7 @@ rows = event.selection.rows if event and event.selection else []
 if rows:
     item = view.iloc[rows[0]]
     st.divider()
-    st.markdown(
-        f"### Ocorrência nº {int(item['id'])} &nbsp; {badge_html(item['tipo'])}", unsafe_allow_html=True
-    )
+    st.markdown(f"### Ocorrência nº {int(item['id'])} &nbsp; {badge_html(item['tipo'])}", unsafe_allow_html=True)
     st.write(item["detalhe"])
     left, mid, right = st.columns([5, 3, 5], gap="medium")
     with left:

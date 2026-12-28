@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Hashable
 from dataclasses import dataclass
-from typing import Hashable
 
 import pandas as pd
 from rapidfuzz import fuzz
@@ -12,6 +12,7 @@ from rapidfuzz import fuzz
 from babydog_audit.domain.enums import AuditType, StatusAtendimento
 from babydog_audit.engine.matcher import records_from_df
 from babydog_audit.engine.rules import AuditRules, ProcedureEquivalences
+from babydog_audit.normalization.missing import to_float
 
 
 @dataclass
@@ -53,8 +54,9 @@ def find_possible_duplicates(
                 if audit_type == AuditType.FINANCEIRA and a.get("natureza_valor") != b.get("natureza_valor"):
                     continue
                 seen.add((ids[i], ids[j]))
-                pairs.append(DuplicatePair(
-                    ids[i], ids[j], f"Mesmo código de registro ({code}), paciente e procedimento."))
+                pairs.append(
+                    DuplicatePair(ids[i], ids[j], f"Mesmo código de registro ({code}), paciente e procedimento.")
+                )
 
     # 2) Mesmo paciente, tutor, data, procedimento e valor
     by_day: dict[tuple, list[Hashable]] = defaultdict(list)
@@ -69,16 +71,14 @@ def find_possible_duplicates(
                 if (ids[i], ids[j]) in seen:
                     continue
                 if _is_duplicate(a, b, rules, equivalences):
-                    pairs.append(
-                        DuplicatePair(ids[i], ids[j], "Mesmo paciente, tutor, data, procedimento e valor.")
-                    )
+                    pairs.append(DuplicatePair(ids[i], ids[j], "Mesmo paciente, tutor, data, procedimento e valor."))
     return pairs
 
 
 def _is_duplicate(a: dict, b: dict, rules: AuditRules, eq: ProcedureEquivalences) -> bool:
     if not _same_service(a, b, rules, eq):
         return False
-    va, vb = _num(a.get("valor")), _num(b.get("valor"))
+    va, vb = to_float(a.get("valor")), to_float(b.get("valor"))
     if (va is None) != (vb is None):
         return False
     return rules.value_within_tolerance(va, vb)
@@ -92,21 +92,14 @@ def _same_service(a: dict, b: dict, rules: AuditRules, eq: ProcedureEquivalences
     ident_b = b.get("paciente_norm") or b.get("tutor_norm")
     if not ident_a or not ident_b or fuzz.token_sort_ratio(ident_a, ident_b) < rules.duplicate_name_min:
         return False
-    if a.get("tutor_norm") and b.get("tutor_norm"):
-        if fuzz.token_sort_ratio(a["tutor_norm"], b["tutor_norm"]) < rules.duplicate_name_min:
-            return False
+    tutor_a, tutor_b = a.get("tutor_norm"), b.get("tutor_norm")
+    if tutor_a and tutor_b and fuzz.token_sort_ratio(tutor_a, tutor_b) < rules.duplicate_name_min:
+        return False
     pa, pb = a.get("procedimento_norm") or "", b.get("procedimento_norm") or ""
-    if pa or pb:
-        if not (eq.equivalent(pa, pb) or fuzz.token_sort_ratio(pa, pb) >= rules.duplicate_procedure_min):
-            return False
-    return True
+    if not (pa or pb):
+        return True
+    return eq.equivalent(pa, pb) or fuzz.token_sort_ratio(pa, pb) >= rules.duplicate_procedure_min
 
 
 def _void(rec: dict) -> bool:
     return StatusAtendimento(rec.get("status") or "DESCONHECIDO").nao_efetivado
-
-
-def _num(v) -> float | None:
-    if v is None or (isinstance(v, float) and v != v):
-        return None
-    return float(v)

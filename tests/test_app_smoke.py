@@ -75,9 +75,19 @@ def test_bulk_demo_shows_what_was_left_out(app_db):
 
 def test_bulk_page_confirms_each_layout_once(app_db):
     header = "Data;Paciente;Tutor;Procedimento;Valor;Situação\n"
-    sv = [(f"sv{i}.csv", (header + f"0{i}/11/2026;Pet{i};Ana Lima;Consulta;R$ 100,00;Realizado\n").encode()) for i in (1, 2)]
-    pl = [("pl.csv", (header + "01/11/2026;Pet1;Ana Lima;Consulta;R$ 90,00;Realizado\n"
-                               "02/11/2026;Pet2;Ana Lima;Consulta;R$ 100,00;Realizado\n").encode())]
+    sv = [
+        (f"sv{i}.csv", (header + f"0{i}/11/2026;Pet{i};Ana Lima;Consulta;R$ 100,00;Realizado\n").encode())
+        for i in (1, 2)
+    ]
+    pl = [
+        (
+            "pl.csv",
+            (
+                header + "01/11/2026;Pet1;Ana Lima;Consulta;R$ 90,00;Realizado\n"
+                "02/11/2026;Pet2;Ana Lima;Consulta;R$ 100,00;Realizado\n"
+            ).encode(),
+        )
+    ]
     at = _open("views/conferencia_massa.py")
     at.file_uploader[0].set_value(_files(sv))
     at.file_uploader[1].set_value(_files(pl)).run()

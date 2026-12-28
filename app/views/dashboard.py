@@ -21,8 +21,18 @@ fictitious_banner(bool(m["ficticios"]))
 
 kpi_grid(
     [
-        ("Registros importados", f"{m['registros_importados']:,}".replace(",", "."), f"{m['importacoes']} importação(ões)", PRIMARY),
-        ("Registros conferidos", f"{m['registros_conferidos']:,}".replace(",", "."), f"em {m['auditorias']} auditoria(s)", "#2EBD85"),
+        (
+            "Registros importados",
+            f"{m['registros_importados']:,}".replace(",", "."),
+            f"{m['importacoes']} importação(ões)",
+            PRIMARY,
+        ),
+        (
+            "Registros conferidos",
+            f"{m['registros_conferidos']:,}".replace(",", "."),
+            f"em {m['auditorias']} auditoria(s)",
+            "#2EBD85",
+        ),
         ("Divergências", m["divergencias"], "ocorrências a analisar", "#EF4444"),
         ("Pendências", m["pendencias"], "aguardando decisão humana", "#FACC15"),
     ]
@@ -55,15 +65,28 @@ with col_chart:
         st.write("Sem ocorrências.")
     else:
         base = alt.Chart(chart_df).encode(
-            y=alt.Y("Tipo:N", sort="-x", title=None, axis=alt.Axis(labelColor=TEXT, labelLimit=220, ticks=False, domain=False)),
-            x=alt.X("Ocorrências:Q", title=None,
-                    axis=alt.Axis(labelColor=MUTED, gridColor=BORDER, gridWidth=1, domain=False, ticks=False, tickMinStep=1)),
+            y=alt.Y(
+                "Tipo:N",
+                sort="-x",
+                title=None,
+                axis=alt.Axis(labelColor=TEXT, labelLimit=220, ticks=False, domain=False),
+            ),
+            x=alt.X(
+                "Ocorrências:Q",
+                title=None,
+                axis=alt.Axis(
+                    labelColor=MUTED, gridColor=BORDER, gridWidth=1, domain=False, ticks=False, tickMinStep=1
+                ),
+            ),
             tooltip=[alt.Tooltip("Tipo:N"), alt.Tooltip("Ocorrências:Q")],
         )
         bars = base.mark_bar(color=PRIMARY, size=20, cornerRadiusEnd=4)
         labels = base.mark_text(align="left", dx=6, color=TEXT, fontWeight=600).encode(text="Ocorrências:Q")
-        chart = (bars + labels).properties(height=max(160, 38 * len(chart_df))).configure_view(stroke=None).configure(
-            background=PANEL
+        chart = (
+            (bars + labels)
+            .properties(height=max(160, 38 * len(chart_df)))
+            .configure_view(stroke=None)
+            .configure(background=PANEL)
         )
         st.altair_chart(chart, width="stretch")
 
@@ -71,10 +94,10 @@ with col_side:
     st.subheader("Resumo")
     st.markdown(
         f"""
-- **{resumo.get('registros_simplesvet', 0)}** registros do SimplesVet · **{resumo.get('registros_petlove', 0)}** da Petlove
-- **{resumo.get('pares_conciliados', 0)}** pares conciliados
-- **{resumo.get('divergencias', 0)}** divergências · **{resumo.get('requer_revisao', 0)}** exigem revisão
-- **{resumo.get('registros_ignorados', 0)}** registros ignorados por dados insuficientes
+- **{resumo.get("registros_simplesvet", 0)}** registros do SimplesVet · **{resumo.get("registros_petlove", 0)}** da Petlove
+- **{resumo.get("pares_conciliados", 0)}** pares conciliados
+- **{resumo.get("divergencias", 0)}** divergências · **{resumo.get("requer_revisao", 0)}** exigem revisão
+- **{resumo.get("registros_ignorados", 0)}** registros ignorados por dados insuficientes
 """
     )
     c1, c2 = st.columns(2)

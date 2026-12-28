@@ -81,11 +81,14 @@ def intersect(a: list[Interval], b: list[Interval]) -> list[Interval]:
             if max(x.start, y.start) > min(x.end, y.end):
                 continue
             estimated = x.estimated or y.estimated
-            close = lambda p, q: estimated and abs((p - q).days) <= ESTIMATE_SLACK_DAYS  # noqa: E731
-            start = (min if close(x.start, y.start) else max)(x.start, y.start)
-            end = (max if close(x.end, y.end) else min)(x.end, y.end)
+            start = (min if estimated and _close(x.start, y.start) else max)(x.start, y.start)
+            end = (max if estimated and _close(x.end, y.end) else min)(x.end, y.end)
             out.append(Interval(start, end, estimated))
     return sorted(out, key=lambda i: i.start)
+
+
+def _close(a: date, b: date) -> bool:
+    return abs((a - b).days) <= ESTIMATE_SLACK_DAYS
 
 
 @dataclass(frozen=True)

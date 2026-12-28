@@ -77,7 +77,9 @@ class Report:
         self.ops.append([])
         self.y = self._start()
 
-    def put(self, x: float, y: float, text: str, *, bold: bool = False, size: float | None = None, align: str = "l") -> None:
+    def put(
+        self, x: float, y: float, text: str, *, bold: bool = False, size: float | None = None, align: str = "l"
+    ) -> None:
         """Texto na posição exata (y de cima para baixo, na linha de base)."""
         self.ops[-1].append(("text", x, y, text, self.bold if bold else self.font, size or self.size, align))
 
@@ -92,15 +94,24 @@ class Report:
 
     # -- blocos -------------------------------------------------------------------
 
-    def text(self, text: str, *, bold: bool = False, size: float | None = None, after: float = 5, x: float | None = None) -> None:
+    def text(
+        self, text: str, *, bold: bool = False, size: float | None = None, after: float = 5, x: float | None = None
+    ) -> None:
         size = size or self.size
         if self.y > self._limit():
             self.new_page()
         self.put(self.margin if x is None else x, self.y, text, bold=bold, size=size)
         self.y += size + after
 
-    def pairs(self, pairs: list[tuple[str, str]], *, per_line: int = 1, width: float = 170, bold_labels: bool = True,
-              after: float = 4) -> None:
+    def pairs(
+        self,
+        pairs: list[tuple[str, str]],
+        *,
+        per_line: int = 1,
+        width: float = 170,
+        bold_labels: bool = True,
+        after: float = 4,
+    ) -> None:
         for start in range(0, len(pairs), per_line):
             if self.y > self._limit():
                 self.new_page()
@@ -160,8 +171,12 @@ class Report:
             return self.wrap(cell, col.width - 2 * pad, font) if clip else [cell]
 
         def draw_row(cells: list[str], *, bold: bool, head: bool = False, shade: bool = False) -> None:
-            draw_parts([split(str(c), col, self.bold if bold else self.font) if c else [] for c, col in zip(cells, cols)],
-                       bold=bold, head=head, shade=shade)
+            draw_parts(
+                [split(str(c), col, self.bold if bold else self.font) if c else [] for c, col in zip(cells, cols)],
+                bold=bold,
+                head=head,
+                shade=shade,
+            )
 
         def draw_parts(parts: list[list[str]], *, bold: bool = False, head: bool = False, shade: bool = False) -> None:
             count = max([len(p) for p in parts] + [1])
@@ -235,7 +250,7 @@ class Report:
         encrypt = None
         if self.encrypt or self.owner_password:
             encrypt = StandardEncryption(self.encrypt or "", ownerPassword=self.owner_password or "dono", strength=128)
-        width, height = self.pagesize
+        _width, height = self.pagesize
         c = canvas.Canvas(buf, pagesize=self.pagesize, encrypt=encrypt, invariant=1)
         if self.title:
             c.setTitle(self.title)
@@ -244,7 +259,9 @@ class Report:
             if self.rotate:
                 c.setPageRotation(self.rotate)
             for k, text in enumerate(self.page_header):
-                self._draw_text(c, height, self.margin, self.margin + k * (self.size + 4), text, self.font, self.size, "l")
+                self._draw_text(
+                    c, height, self.margin, self.margin + k * (self.size + 4), text, self.font, self.size, "l"
+                )
             if self.page_footer:
                 text = self.page_footer.format(page=number, pages=total)
                 self._draw_text(c, height, self.margin, height - self.margin + 4, text, self.font, self.size - 1, "l")

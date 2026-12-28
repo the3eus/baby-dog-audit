@@ -168,6 +168,7 @@ app/                      Interface Streamlit (somente apresentação)
 babydog_audit/            Núcleo em Python, independente da interface e testável
   domain/                 Campos canônicos e enumerações
   bulk/                   Conferência em massa: formatos, consolidação, períodos e totais
+  importers/pdf/          Partes internas do leitor de PDF (entrada: importers/pdf_reader.py)
   importers/              Leitura de PDF/CSV/XLSX, perfis, mapeamento e validação
   normalization/          Nomes, datas, valores em reais, status, natureza
   engine/                 Regras, pontuação, conciliação 1:1, duplicidades, classificação
@@ -186,3 +187,5 @@ docs/pesquisa/            O que se sabe sobre SimplesVet e Petlove, com fontes e
 ```bash
 pytest
 ```
+
+Padrão de código: `ruff format .` e `ruff check .` (configuração em `pyproject.toml`).

@@ -61,7 +61,7 @@ def profile_for(source: Source, audit_type: AuditType) -> ImportProfile:
 
 @dataclass(frozen=True)
 class PlanFilter:
-    """"Somente atendimentos do plano": a coluna precisa conter um dos textos."""
+    """ "Somente atendimentos do plano": a coluna precisa conter um dos textos."""
 
     column: str
     terms: tuple[str, ...]
@@ -194,6 +194,10 @@ def load_layouts(db) -> dict[tuple[Source, str], LayoutConfig]:
 def save_layout(db, config: LayoutConfig) -> None:
     filtro = config.plan_filter
     db.save_layout(
-        config.source, config.signature, config.audit_type, list(config.headers), config.mapping.to_dict(),
+        config.source,
+        config.signature,
+        config.audit_type,
+        list(config.headers),
+        config.mapping.to_dict(),
         {"coluna": filtro.column, "textos": list(filtro.terms)} if filtro else None,
     )

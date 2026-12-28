@@ -26,3 +26,20 @@ include = ["babydog_audit*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = [
+    "RUF001", "RUF002", "RUF003", # texto em português com acentos e travessões
+    "B905",                       # zip sem strict
+    "E501",                       # quem cuida do comprimento de linha é o formatador
+    "RUF005",                     # concatenar listas é tão claro quanto desempacotar
+    "SIM108",                     # ternário longo não é mais legível que if/else
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "babydog_audit", "tests"]

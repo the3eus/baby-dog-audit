@@ -69,8 +69,10 @@ class Comparison:
         """Quantos registros de cada lado estão fora do período comum."""
         if not self.has_both:
             return {}
-        return {side.source: sum(1 for d in _dates(side.records) if d and not in_any(d, self.periods.common))
-                for side in (self.simplesvet, self.petlove)}
+        return {
+            side.source: sum(1 for d in _dates(side.records) if d and not in_any(d, self.periods.common))
+            for side in (self.simplesvet, self.petlove)
+        }
 
 
 @dataclass
@@ -97,11 +99,15 @@ class PreparedBatch:
                 present = (c.simplesvet or c.petlove).source
                 other = Source.PETLOVE if present == Source.SIMPLESVET else Source.SIMPLESVET
                 name = REPORT_NAMES[c.audit_type]
-                out.append(f"Só há relatório {name} de um lado ({present.label}). Falta o {other.label}, "
-                           "então esse tipo não será comparado.")
+                out.append(
+                    f"Só há relatório {name} de um lado ({present.label}). Falta o {other.label}, "
+                    "então esse tipo não será comparado."
+                )
             elif not c.can_run(limit_to_common_period):
-                out.append(f"Conferência {c.audit_type.label.lower()}: os períodos dos dois sistemas não se cruzam. "
-                           "Envie relatórios do mesmo período.")
+                out.append(
+                    f"Conferência {c.audit_type.label.lower()}: os períodos dos dois sistemas não se cruzam. "
+                    "Envie relatórios do mesmo período."
+                )
             for side in filter(None, (c.simplesvet, c.petlove)):
                 if side.similar_kept:
                     out.append(
@@ -178,14 +184,20 @@ def run_batch(
     audits: dict[AuditType, int] = {}
     with db.transaction():
         batch_id = db.create_batch(
-            {"limitar_periodo": limit_to_common_period, "separar_particulares": separate_private,
-             "avisos": batch.notices(limit_to_common_period)},
+            {
+                "limitar_periodo": limit_to_common_period,
+                "separar_particulares": separate_private,
+                "avisos": batch.notices(limit_to_common_period),
+            },
             [_file_row(f, batch.prepared.get(i)) for i, f in enumerate(batch.files)],
             ficticio=ficticio,
         )
         saved = [
-            {side.source: db.load_normalized(_save_side(db, batch_id, side, ficticio))
-             for side in (comparison.simplesvet, comparison.petlove) if side}
+            {
+                side.source: db.load_normalized(_save_side(db, batch_id, side, ficticio))
+                for side in (comparison.simplesvet, comparison.petlove)
+                if side
+            }
             for comparison in batch.comparisons
         ]
         # Um paciente é do plano se aparece em QUALQUER relatório da Petlove do lote, de qualquer tipo e data.
@@ -200,8 +212,13 @@ def run_batch(
 
 
 def _audit(
-    db, batch_id: int, comparison: Comparison, records: dict[Source, pd.DataFrame], plan_patients: pd.DataFrame,
-    rules: AuditRules, limit: bool,
+    db,
+    batch_id: int,
+    comparison: Comparison,
+    records: dict[Source, pd.DataFrame],
+    plan_patients: pd.DataFrame,
+    rules: AuditRules,
+    limit: bool,
 ) -> int:
     sv_all, pl_all = records[Source.SIMPLESVET], records[Source.PETLOVE]
     sv, pl = sv_all, pl_all
@@ -214,8 +231,9 @@ def _audit(
     result.summary["lote"] = {
         "arquivos": {s.source.value: len(s.files) for s in (comparison.simplesvet, comparison.petlove)},
         "repetidos": {s.source.value: s.repeated for s in (comparison.simplesvet, comparison.petlove)},
-        "fora_do_filtro": {s.source.value: sum(f.filtered_out for f in s.files)
-                           for s in (comparison.simplesvet, comparison.petlove)},
+        "fora_do_filtro": {
+            s.source.value: sum(f.filtered_out for f in s.files) for s in (comparison.simplesvet, comparison.petlove)
+        },
         "trocados_por_glosa": comparison.petlove.replaced_by_glosa,
         "fora_do_periodo": {"SIMPLESVET": len(sv_all) - len(sv), "PETLOVE": len(pl_all) - len(pl)},
         "periodo": {
@@ -241,6 +259,7 @@ def _within(
     os vizinhos (dentro da tolerância de datas) entram se formarem par com alguém de dentro.
     Registros sem data ficam: o motor já os conta como ignorados.
     """
+
     def inside(df: pd.DataFrame, slack: int = 0) -> pd.Series:
         wide = [Interval(_shift(i.start, -slack), _shift(i.end, slack)) for i in common]
         return pd.Series([d is None or in_any(d, wide) for d in _dates(df)], index=df.index, dtype=bool)
@@ -261,13 +280,13 @@ def _shift(day, days: int):
 
 
 def _dates(df: pd.DataFrame) -> list:
-    return [as_date(v) if v is not None and v == v else None for v in df["data"]]
+    return [as_date(v) if pd.notna(v) else None for v in df["data"]]
 
 
 def _places(loaded: pd.DataFrame, side: Side) -> dict[int, str]:
     """Id do registro -> "arquivo.pdf, pág. 3" (o banco devolve os registros na ordem gravada)."""
     return {
-        rid: file + (f", pág. {int(page)}" if page is not None and page == page else "")
+        rid: file + (f", pág. {int(page)}" if pd.notna(page) else "")
         for rid, file, page in zip(loaded.index, side.records["arquivo"], side.records["pagina"], strict=True)
     }
 
@@ -276,7 +295,7 @@ def _locate_duplicates(items: pd.DataFrame, places: dict[int, str]) -> None:
     """Com vários arquivos, "linhas 4 e 57" não basta para achar o registro: diz também onde está."""
     for i in items.index[items["tipo"] == DivergenceType.POSSIVEL_DUPLICIDADE.value]:
         ids = [items.at[i, c] for c in ("registro_sv_id", "registro_pl_id", "registro_relacionado_id")]
-        where = dict.fromkeys(places[int(r)] for r in ids if r is not None and r == r)
+        where = dict.fromkeys(places[int(r)] for r in ids if pd.notna(r))
         items.at[i, "detalhe"] += f" Onde está: {' e '.join(where)}."
 
 
@@ -285,8 +304,11 @@ def _save_side(db, batch_id: int, side: Side, ficticio: bool) -> int:
     shown = ", ".join(names[:2]) + (f" e mais {len(names) - 2}" if len(names) > 2 else "")
     columns = list(dict.fromkeys(c for f in side.files for c in f.raw.columns))
     layouts = [
-        {"assinatura": sig, "arquivos": [f.file.filename for f in side.files if f.config.signature == sig],
-         "mapeamento": next(f.config for f in side.files if f.config.signature == sig).mapping.to_dict()}
+        {
+            "assinatura": sig,
+            "arquivos": [f.file.filename for f in side.files if f.config.signature == sig],
+            "mapeamento": next(f.config for f in side.files if f.config.signature == sig).mapping.to_dict(),
+        }
         for sig in dict.fromkeys(f.config.signature for f in side.files)
     ]
     return db.save_batch_import(
@@ -312,8 +334,9 @@ def file_notes(file: BulkFile, prepared: PreparedFile | None) -> list[str]:
             notes.append(prepared.control.message)
         notes += prepared.warnings
         if prepared.replaced_by_glosa:
-            notes.append(f"{prepared.replaced_by_glosa} registro(s) também estão no extrato de glosa; "
-                         "ficou só o da glosa.")
+            notes.append(
+                f"{prepared.replaced_by_glosa} registro(s) também estão no extrato de glosa; ficou só o da glosa."
+            )
     if file.pdf and file.pdf.unreadable_pages:
         pages = ", ".join(map(str, file.pdf.unreadable_pages))
         notes.append(f"Página(s) sem texto, que não foram lidas: {pages}.")

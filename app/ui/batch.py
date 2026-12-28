@@ -24,8 +24,10 @@ def intervals_note(periods: PeriodComparison) -> str:
     guess = " (pelas datas dos registros, porque o arquivo não informa o período)" if periods.estimated else ""
     if periods.same:
         return intervals_text(periods.common) + guess
-    return (f"SimplesVet: {intervals_text(periods.simplesvet)}. Petlove: {intervals_text(periods.petlove)}. "
-            f"Em comum: {intervals_text(periods.common)}{guess}.")
+    return (
+        f"SimplesVet: {intervals_text(periods.simplesvet)}. Petlove: {intervals_text(periods.petlove)}. "
+        f"Em comum: {intervals_text(periods.common)}{guess}."
+    )
 
 
 def batch_summary(audit: dict[str, Any], db: Database) -> None:
@@ -35,24 +37,35 @@ def batch_summary(audit: dict[str, Any], db: Database) -> None:
         return
     batch = db.get_batch(int(audit["lote_id"]))
     files = batch["arquivos"]
-    wrong = files[(files["conferencia"] == ControlResult.NAO_CONFERE.value) & (files["tipo_auditoria"] == audit["tipo"])]
+    wrong = files[
+        (files["conferencia"] == ControlResult.NAO_CONFERE.value) & (files["tipo_auditoria"] == audit["tipo"])
+    ]
     if not wrong.empty:
         st.error("**O total não confere** em: " + ", ".join(map(md, wrong["arquivo"])) + ". Veja os arquivos abaixo.")
 
     repeated, out, filtered = info["repetidos"], info["fora_do_periodo"], info["fora_do_filtro"]
-    lines = [f"Período conferido: **{info['periodo']['comum']}**" if info["periodo"]["limitado"]
-             else "Todos os registros foram conferidos, mesmo fora do período comum"]
+    lines = [
+        f"Período conferido: **{info['periodo']['comum']}**"
+        if info["periodo"]["limitado"]
+        else "Todos os registros foram conferidos, mesmo fora do período comum"
+    ]
     if sum(repeated.values()):
-        lines.append(f"**{sum(repeated.values())}** registros estavam em mais de um arquivo e contaram uma vez só "
-                     f"(SimplesVet {repeated['SIMPLESVET']}, Petlove {repeated['PETLOVE']})")
+        lines.append(
+            f"**{sum(repeated.values())}** registros estavam em mais de um arquivo e contaram uma vez só "
+            f"(SimplesVet {repeated['SIMPLESVET']}, Petlove {repeated['PETLOVE']})"
+        )
     if info["trocados_por_glosa"]:
-        lines.append(f"**{info['trocados_por_glosa']}** atendimento(s) da Petlove também estavam no extrato de glosa "
-                     "e contam só como glosados")
+        lines.append(
+            f"**{info['trocados_por_glosa']}** atendimento(s) da Petlove também estavam no extrato de glosa "
+            "e contam só como glosados"
+        )
     if sum(filtered.values()):
         lines.append(f"**{sum(filtered.values())}** linhas ficaram fora pelo filtro do plano")
     if sum(out.values()):
-        lines.append(f"**{sum(out.values())}** registros ficaram fora do período comum "
-                     f"(SimplesVet {out['SIMPLESVET']}, Petlove {out['PETLOVE']})")
+        lines.append(
+            f"**{sum(out.values())}** registros ficaram fora do período comum "
+            f"(SimplesVet {out['SIMPLESVET']}, Petlove {out['PETLOVE']})"
+        )
     st.markdown("\n".join(f"- {line}" for line in lines))
     for notice in batch["resumo"].get("avisos", []):
         st.info(md(notice))
@@ -64,8 +77,11 @@ def batch_summary(audit: dict[str, Any], db: Database) -> None:
 
     with st.expander(f"Arquivos deste lote ({len(files)})"):
         st.dataframe(batch_files_frame(files), hide_index=True, width="stretch")
-        skipped = [(r["arquivo"], line) for r in files.to_dict(orient="records")
-                   for line in json.loads(r["linhas_puladas_json"] or "[]")]
+        skipped = [
+            (r["arquivo"], line)
+            for r in files.to_dict(orient="records")
+            for line in json.loads(r["linhas_puladas_json"] or "[]")
+        ]
         if skipped:
             st.caption("Linhas dos PDFs que não viraram registro:")
             st.dataframe(pd.DataFrame(skipped, columns=["Arquivo", "Linha"]), hide_index=True, width="stretch")

@@ -14,10 +14,13 @@ from babydog_audit.importers.profiles import PROFILES, ImportProfile, ProfileKey
 from babydog_audit.normalization.dates import try_parse_date
 from babydog_audit.normalization.money import try_parse_brl
 from babydog_audit.normalization.status import normalize_natureza, normalize_status
-from babydog_audit.normalization.text import clean_display, is_blank, normalize_header, normalize_text, normalize_vet
-
-# Campos que aceitam um valor fixo para o arquivo inteiro (em vez de coluna).
-CONSTANT_FIELDS = {"natureza_valor", "status"}
+from babydog_audit.normalization.text import (
+    clean_display,
+    is_blank,
+    normalize_header,
+    normalize_text,
+    normalize_vet,
+)
 
 NORMALIZED_COLUMNS = [
     "linha",
@@ -42,7 +45,17 @@ NORMALIZED_COLUMNS = [
 
 _SUGGESTION_MIN_SCORE = 85
 _FINANCIAL_HEADER_HINTS = (
-    "autoriz", "comiss", "repasse", "receb", "ajuste", "glosa", "lancament", "pagament", "taxa", "liquid", "credito",
+    "autoriz",
+    "comiss",
+    "repasse",
+    "receb",
+    "ajuste",
+    "glosa",
+    "lancament",
+    "pagament",
+    "taxa",
+    "liquid",
+    "credito",
 )
 
 
@@ -96,9 +109,7 @@ def suggest_mapping(columns: list[str], profile: ImportProfile) -> dict[str, str
             header = normalize_header(col)
             if not header:
                 continue
-            score = max(
-                max(fuzz.ratio(header, syn), fuzz.token_sort_ratio(header, syn)) for syn in spec.sinonimos
-            )
+            score = max(max(fuzz.ratio(header, syn), fuzz.token_sort_ratio(header, syn)) for syn in spec.sinonimos)
             if score >= _SUGGESTION_MIN_SCORE:
                 candidates.append((score, field_key, col))
 
@@ -123,7 +134,8 @@ def guess_audit_type(columns: list[str]) -> tuple[AuditType, str]:
     if "natureza_valor" not in found and {"paciente", "procedimento"} <= found.keys():
         return AuditType.OPERACIONAL, "O relatório lista paciente e procedimento em cada linha."
     hits = [
-        c for c in columns
+        c
+        for c in columns
         if any(h in normalize_header(c) for h in _FINANCIAL_HEADER_HINTS)
         or normalize_header(c) in ("tipo de valor", "natureza do valor")
     ]
@@ -181,9 +193,7 @@ def validate_mapping(df: pd.DataFrame, profile: ImportProfile, mapping: ColumnMa
         return report
 
     _check_parse_rate(df, mapping, "data", report, lambda v: try_parse_date(v, mapping.date_format), required=True)
-    _check_parse_rate(
-        df, mapping, "valor", report, try_parse_brl, required="valor" in profile.obrigatorios
-    )
+    _check_parse_rate(df, mapping, "valor", report, try_parse_brl, required="valor" in profile.obrigatorios)
     _check_parse_rate(df, mapping, "coparticipacao", report, try_parse_brl, required=False)
 
     for field_key in profile.obrigatorios:
@@ -274,8 +284,15 @@ def apply_mapping(
         else:
             natureza = normalize_natureza(get(row, "natureza_valor"))
 
-        values = {"paciente": paciente, "tutor": tutor, "data": data, "valor": valor_dec, "natureza_valor": natureza,
-                  "procedimento": proc, "veterinario": vet}
+        values = {
+            "paciente": paciente,
+            "tutor": tutor,
+            "data": data,
+            "valor": valor_dec,
+            "natureza_valor": natureza,
+            "procedimento": proc,
+            "veterinario": vet,
+        }
         for field_key in profile.obrigatorios:
             if values.get(field_key) is None and not (field_key == "natureza_valor" and natureza):
                 problems.append(f"{CANONICAL_FIELDS[field_key].label} ausente ou inválido")

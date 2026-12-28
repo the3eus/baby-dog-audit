@@ -6,11 +6,12 @@ import json
 import os
 import sqlite3
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import pandas as pd
 
@@ -20,6 +21,7 @@ from babydog_audit.engine.rules import AuditRules
 from babydog_audit.importers.mapping import NORMALIZED_COLUMNS, ColumnMapping
 from babydog_audit.importers.profiles import PROFILES, ProfileKey
 from babydog_audit.importers.readers import RawTable
+from babydog_audit.normalization.missing import is_null
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "babydog_audit.db"
 
@@ -59,14 +61,12 @@ def to_json(value: Any) -> str:
 
 def _clean(value: Any) -> Any:
     """Converte tipos pandas/numpy/Decimal/date para tipos aceitos pelo SQLite."""
-    if value is None:
-        return None
-    if isinstance(value, float) and value != value:
-        return None
-    if value is pd.NaT:
+    if is_null(value) or value is pd.NaT:
         return None
     if isinstance(value, (datetime, date)):
-        return value.isoformat()[:10] if isinstance(value, date) and not isinstance(value, datetime) else value.isoformat()
+        return (
+            value.isoformat()[:10] if isinstance(value, date) and not isinstance(value, datetime) else value.isoformat()
+        )
     if isinstance(value, Decimal):
         return float(value)
     if hasattr(value, "item"):
@@ -92,8 +92,10 @@ def _insert_records(
 ) -> None:
     """Grava cada linha original e o registro normalizado correspondente."""
     nothing = [None] * len(raw_rows)
-    sql = (f"INSERT INTO registros_normalizados (importacao_id, bruto_id, {', '.join(NORMALIZED_COLUMNS)}) "
-           f"VALUES (?, ?, {', '.join('?' for _ in NORMALIZED_COLUMNS)})")
+    sql = (
+        f"INSERT INTO registros_normalizados (importacao_id, bruto_id, {', '.join(NORMALIZED_COLUMNS)}) "
+        f"VALUES (?, ?, {', '.join('?' for _ in NORMALIZED_COLUMNS)})"
+    )
     for raw_row, norm, file, page in zip(
         raw_rows, normalized.to_dict(orient="records"), files or nothing, pages or nothing, strict=True
     ):
@@ -234,13 +236,24 @@ class Database:
                 """INSERT INTO importacoes (arquivo, hash_sha256, origem, perfil, tipo_auditoria, tipo_arquivo,
                        mapeamento_json, colunas_json, total_linhas, linhas_validas, ficticio, lote_id)
                    VALUES (?,?,?,?,?,'pdf',?,?,?,?,?,?)""",
-                (filename, sha256, profile.source.value, profile.key.value, profile.audit_type.value,
-                 to_json({"layouts": layouts}), to_json(columns), len(records), int(records["valido"].sum()),
-                 int(ficticio), batch_id),
+                (
+                    filename,
+                    sha256,
+                    profile.source.value,
+                    profile.key.value,
+                    profile.audit_type.value,
+                    to_json({"layouts": layouts}),
+                    to_json(columns),
+                    len(records),
+                    int(records["valido"].sum()),
+                    int(ficticio),
+                    batch_id,
+                ),
             )
             import_id = int(cur.lastrowid)
-            _insert_records(conn, import_id, raw_rows, records,
-                            files=records["arquivo"].tolist(), pages=records["pagina"].tolist())
+            _insert_records(
+                conn, import_id, raw_rows, records, files=records["arquivo"].tolist(), pages=records["pagina"].tolist()
+            )
         return import_id
 
     def list_imports(self, audit_type: AuditType | None = None) -> pd.DataFrame:
@@ -257,9 +270,7 @@ class Database:
         return dict(row) if row else None
 
     def load_normalized(self, import_id: int) -> pd.DataFrame:
-        df = self._query_df(
-            "SELECT * FROM registros_normalizados WHERE importacao_id = ? ORDER BY id", (import_id,)
-        )
+        df = self._query_df("SELECT * FROM registros_normalizados WHERE importacao_id = ? ORDER BY id", (import_id,))
         df["valido"] = df["valido"].astype(bool)
         return df.set_index("id")
 
@@ -274,8 +285,12 @@ class Database:
             ).fetchone()
         if not row:
             return None
-        return {"arquivo": row["arquivo"], "pagina": row["pagina"], "linha": row["linha"],
-                "dados": json.loads(row["dados_json"])}
+        return {
+            "arquivo": row["arquivo"],
+            "pagina": row["pagina"],
+            "linha": row["linha"],
+            "dados": json.loads(row["dados_json"]),
+        }
 
     def saved_mapping(self, profile_key: ProfileKey) -> ColumnMapping | None:
         with self.connect() as conn:
@@ -286,8 +301,15 @@ class Database:
 
     # ------------------------------------------------------- layouts e lotes de PDF
 
-    def save_layout(self, source: Source, signature: str, audit_type: AuditType, columns: list[str],
-                    mapping: dict[str, Any], plan_filter: dict[str, Any] | None) -> None:
+    def save_layout(
+        self,
+        source: Source,
+        signature: str,
+        audit_type: AuditType,
+        columns: list[str],
+        mapping: dict[str, Any],
+        plan_filter: dict[str, Any] | None,
+    ) -> None:
         """Guarda (ou corrige) a associação confirmada pelo usuário para um layout."""
         with self.connect() as conn:
             conn.execute(
@@ -297,26 +319,38 @@ class Database:
                        tipo_auditoria=excluded.tipo_auditoria, colunas_json=excluded.colunas_json,
                        mapeamento_json=excluded.mapeamento_json, filtro_json=excluded.filtro_json,
                        confirmado_em=datetime('now','localtime')""",
-                (Source(source).value, signature, AuditType(audit_type).value, to_json(columns), to_json(mapping),
-                 to_json(plan_filter) if plan_filter else None),
+                (
+                    Source(source).value,
+                    signature,
+                    AuditType(audit_type).value,
+                    to_json(columns),
+                    to_json(mapping),
+                    to_json(plan_filter) if plan_filter else None,
+                ),
             )
 
     def list_layouts(self) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute("SELECT * FROM layouts_confirmados ORDER BY confirmado_em DESC").fetchall()
         return [
-            {"origem": r["origem"], "assinatura": r["assinatura"], "tipo_auditoria": r["tipo_auditoria"],
-             "colunas": json.loads(r["colunas_json"]), "mapeamento": json.loads(r["mapeamento_json"]),
-             "filtro": json.loads(r["filtro_json"]) if r["filtro_json"] else None,
-             "confirmado_em": r["confirmado_em"]}
+            {
+                "origem": r["origem"],
+                "assinatura": r["assinatura"],
+                "tipo_auditoria": r["tipo_auditoria"],
+                "colunas": json.loads(r["colunas_json"]),
+                "mapeamento": json.loads(r["mapeamento_json"]),
+                "filtro": json.loads(r["filtro_json"]) if r["filtro_json"] else None,
+                "confirmado_em": r["confirmado_em"],
+            }
             for r in rows
         ]
 
     def create_batch(self, summary: dict[str, Any], files: list[dict[str, Any]], *, ficticio: bool = False) -> int:
         """Cria o lote com um registro por arquivo enviado (ver colunas de ``lote_arquivos``)."""
         with self.connect() as conn:
-            cur = conn.execute("INSERT INTO lotes (resumo_json, ficticio) VALUES (?, ?)",
-                               (to_json(summary), int(ficticio)))
+            cur = conn.execute(
+                "INSERT INTO lotes (resumo_json, ficticio) VALUES (?, ?)", (to_json(summary), int(ficticio))
+            )
             batch_id = int(cur.lastrowid)
             for f in files:
                 f = {**f, "linhas_puladas_json": to_json(f.get("linhas_puladas_json") or [])}
@@ -330,14 +364,20 @@ class Database:
         """Lote com o resumo, os arquivos (DataFrame) e as auditorias geradas (tipo -> nº)."""
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM lotes WHERE id = ?", (int(batch_id),)).fetchone()
-            audits = conn.execute("SELECT id, tipo FROM auditorias WHERE lote_id = ? ORDER BY id",
-                                  (int(batch_id),)).fetchall()
+            audits = conn.execute(
+                "SELECT id, tipo FROM auditorias WHERE lote_id = ? ORDER BY id", (int(batch_id),)
+            ).fetchall()
         if not row:
             return None
         files = self._query_df("SELECT * FROM lote_arquivos WHERE lote_id = ? ORDER BY id", (int(batch_id),))
-        return {"id": row["id"], "criado_em": row["criado_em"], "ficticio": row["ficticio"],
-                "resumo": json.loads(row["resumo_json"]), "arquivos": files,
-                "auditorias": {a["tipo"]: int(a["id"]) for a in audits}}
+        return {
+            "id": row["id"],
+            "criado_em": row["criado_em"],
+            "ficticio": row["ficticio"],
+            "resumo": json.loads(row["resumo_json"]),
+            "arquivos": files,
+            "auditorias": {a["tipo"]: int(a["id"]) for a in audits},
+        }
 
     def load_out_of_period(self, audit_id: int) -> pd.DataFrame:
         """Registros que não entraram na auditoria por estarem fora do período comum."""
@@ -354,8 +394,16 @@ class Database:
 
     # ------------------------------------------------------------------- audits
 
-    def save_audit(self, sv_import_id: int, pl_import_id: int, rules: AuditRules, result: AuditResult, *,
-                   batch_id: int | None = None, out_of_period: list[int] | None = None) -> int:
+    def save_audit(
+        self,
+        sv_import_id: int,
+        pl_import_id: int,
+        rules: AuditRules,
+        result: AuditResult,
+        *,
+        batch_id: int | None = None,
+        out_of_period: list[int] | None = None,
+    ) -> int:
         sv_imp, pl_imp = self.get_import(sv_import_id), self.get_import(pl_import_id)
         if not sv_imp or not pl_imp:
             raise ValueError("Importação não encontrada.")
@@ -364,12 +412,21 @@ class Database:
             cur = conn.execute(
                 """INSERT INTO auditorias (tipo, importacao_simplesvet_id, importacao_petlove_id,
                        regras_json, resumo_json, ficticio, lote_id) VALUES (?,?,?,?,?,?,?)""",
-                (result.audit_type.value, sv_import_id, pl_import_id, to_json(rules.to_dict()),
-                 to_json(result.summary), ficticio, batch_id),
+                (
+                    result.audit_type.value,
+                    sv_import_id,
+                    pl_import_id,
+                    to_json(rules.to_dict()),
+                    to_json(result.summary),
+                    ficticio,
+                    batch_id,
+                ),
             )
             audit_id = int(cur.lastrowid)
-            conn.executemany("INSERT INTO fora_do_periodo (auditoria_id, registro_id) VALUES (?, ?)",
-                             [(audit_id, int(i)) for i in out_of_period or []])
+            conn.executemany(
+                "INSERT INTO fora_do_periodo (auditoria_id, registro_id) VALUES (?, ?)",
+                [(audit_id, int(i)) for i in out_of_period or []],
+            )
             for item in result.items.to_dict(orient="records"):
                 comps = item.pop("componentes", {}) or {}
                 cols = list(item.keys())
@@ -503,9 +560,7 @@ class Database:
         if not a or not b:
             raise ValueError("Informe os dois termos.")
         with self.connect() as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO equivalencias_procedimentos (termo_a, termo_b) VALUES (?, ?)", (a, b)
-            )
+            conn.execute("INSERT OR IGNORE INTO equivalencias_procedimentos (termo_a, termo_b) VALUES (?, ?)", (a, b))
 
     def delete_equivalence(self, equivalence_id: int) -> None:
         with self.connect() as conn:

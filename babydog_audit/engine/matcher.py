@@ -13,15 +13,17 @@ Algoritmo:
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Hashable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any, Hashable
+from typing import Any
 
 import pandas as pd
 
 from babydog_audit.domain.enums import AuditType, MatchLevel
 from babydog_audit.engine.rules import AuditRules, ProcedureEquivalences
 from babydog_audit.engine.scoring import PairScore, PairScorer
+from babydog_audit.normalization.missing import is_null
 
 
 @dataclass
@@ -52,7 +54,7 @@ class MatchOutcome:
 
 
 def as_date(value: Any) -> date | None:
-    if value is None or (isinstance(value, float) and value != value):
+    if is_null(value):
         return None
     if isinstance(value, pd.Timestamp):
         return value.date()

@@ -53,7 +53,9 @@ def test_missing_on_each_side(rules):
 
 
 def test_value_divergence(rules):
-    r = run_audit(make_records([rec(valor="R$ 1.850,00")]), make_records([rec(valor=1500.0)], ProfileKey.PL_HISTORICO), rules)
+    r = run_audit(
+        make_records([rec(valor="R$ 1.850,00")]), make_records([rec(valor=1500.0)], ProfileKey.PL_HISTORICO), rules
+    )
     item = r.items.iloc[0]
     assert item["tipo"] == DivergenceType.VALOR_DIVERGENTE
     assert item["valor_simplesvet"] == 1850.0 and item["valor_petlove"] == 1500.0
@@ -69,7 +71,9 @@ def test_value_tolerance_is_configurable():
 
 def test_names_written_differently_still_match(rules):
     sv = make_records([rec(paciente="Paçoca", tutor="José Antônio Pereira", veterinario="Dr. Caio Fontes")])
-    pl = make_records([rec(paciente="Pacoca", tutor="Jose Antonio Pereira", veterinario="Caio Fontes")], ProfileKey.PL_HISTORICO)
+    pl = make_records(
+        [rec(paciente="Pacoca", tutor="Jose Antonio Pereira", veterinario="Caio Fontes")], ProfileKey.PL_HISTORICO
+    )
     item = run_audit(sv, pl, rules).items.iloc[0]
     assert item["tipo"] == DivergenceType.CORRESPONDENTE
     assert item["nivel"] == MatchLevel.FORTE
@@ -137,7 +141,10 @@ def test_uncertain_match_requires_human_review(rules):
 def test_one_to_one_never_reuses_a_record(rules):
     """Dois pacientes parecidos do mesmo tutor no mesmo dia: cada um com o seu par."""
     sv = make_records([rec(paciente="Luna", tutor="Beatriz Sampaio"), rec(paciente="Lua", tutor="Beatriz Sampaio")])
-    pl = make_records([rec(paciente="Lua", tutor="Beatriz Sampaio"), rec(paciente="Luna", tutor="Beatriz Sampaio")], ProfileKey.PL_HISTORICO)
+    pl = make_records(
+        [rec(paciente="Lua", tutor="Beatriz Sampaio"), rec(paciente="Luna", tutor="Beatriz Sampaio")],
+        ProfileKey.PL_HISTORICO,
+    )
     outcome = match_records(sv, pl, rules)
     assert len(outcome.pairs) == 2
     assert len({p.left_id for p in outcome.pairs}) == 2
@@ -167,7 +174,10 @@ def test_ambiguous_choice_goes_to_review(rules):
 def test_ambiguity_flag_with_two_distinct_near_candidates(rules):
     sv = make_records([rec(paciente="Thor")])
     pl = make_records(
-        [rec(paciente="Thor", procedimento="Consulta clínica geral"), rec(paciente="Thor", procedimento="Consulta clínica retorno")],
+        [
+            rec(paciente="Thor", procedimento="Consulta clínica geral"),
+            rec(paciente="Thor", procedimento="Consulta clínica retorno"),
+        ],
         ProfileKey.PL_HISTORICO,
     )
     r = run_audit(sv, pl, rules)
@@ -195,16 +205,20 @@ def test_cancel_and_relaunch_is_not_duplicate(rules):
 
 
 def test_repeated_code_is_duplicate_only_for_same_patient_and_service(rules):
-    same = make_records([rec(id_externo="SV-1", valor="100,00"), rec(id_externo="SV-1", valor="120,00", data="09/03/2026")])
+    same = make_records(
+        [rec(id_externo="SV-1", valor="100,00"), rec(id_externo="SV-1", valor="120,00", data="09/03/2026")]
+    )
     dups = find_possible_duplicates(same, rules)
     assert len(dups) == 1 and "SV-1" in dups[0].reason
 
     # Uma venda reúne vários itens e até vários animais do mesmo cliente sob o mesmo código
-    sale = make_records([
-        rec(id_externo="SV-1"),
-        rec(id_externo="SV-1", procedimento="Hemograma completo"),
-        rec(id_externo="SV-1", paciente="Bidu"),
-    ])
+    sale = make_records(
+        [
+            rec(id_externo="SV-1"),
+            rec(id_externo="SV-1", procedimento="Hemograma completo"),
+            rec(id_externo="SV-1", paciente="Bidu"),
+        ]
+    )
     assert find_possible_duplicates(sale, rules) == []
 
 
@@ -220,11 +234,13 @@ def test_quote_is_not_a_sale(rules):
 
 def test_private_sales_are_separated_only_when_asked(rules):
     base = rec()
-    sv = make_records([
-        base,
-        rec(paciente="Fiona", tutor="Otávio Brandão"),  # nunca aparece na Petlove
-        rec(data="25/03/2026", procedimento="Hemograma completo"),  # paciente do plano, lançamento esquecido
-    ])
+    sv = make_records(
+        [
+            base,
+            rec(paciente="Fiona", tutor="Otávio Brandão"),  # nunca aparece na Petlove
+            rec(data="25/03/2026", procedimento="Hemograma completo"),  # paciente do plano, lançamento esquecido
+        ]
+    )
     pl = make_records([base], ProfileKey.PL_HISTORICO)
 
     t = tipos(run_audit(sv, pl, rules))
@@ -239,7 +255,9 @@ def test_private_sales_are_separated_only_when_asked(rules):
     assert r.summary["divergencias"] == 1
 
     # Paciente visto na Petlove fora do período comparado continua sendo do plano
-    everyone = make_records([base, rec(paciente="Fiona", tutor="Otávio Brandão", data="01/10/2026")], ProfileKey.PL_HISTORICO)
+    everyone = make_records(
+        [base, rec(paciente="Fiona", tutor="Otávio Brandão", data="01/10/2026")], ProfileKey.PL_HISTORICO
+    )
     t = tipos(run_audit(sv, pl, rules, pacientes_petlove=everyone))
     assert t[DivergenceType.PROVAVEL_PARTICULAR] == 0 and t[DivergenceType.AUSENTE_PETLOVE] == 2
 
@@ -265,16 +283,21 @@ def test_split_between_repasse_and_coparticipacao(rules, sv_values, pl_values, m
 
 def test_denied_by_petlove_is_reported_as_glosado(rules):
     sv = make_records([rec()])
-    pl = make_records([rec(status="Glosado", valor="0,00"), rec(paciente="Nina", tutor="Rui Castanho", status="Glosado")],
-                      ProfileKey.PL_HISTORICO)
+    pl = make_records(
+        [rec(status="Glosado", valor="0,00"), rec(paciente="Nina", tutor="Rui Castanho", status="Glosado")],
+        ProfileKey.PL_HISTORICO,
+    )
     r = run_audit(sv, pl, rules)
     assert tipos(r)[DivergenceType.GLOSADO] == 2 and len(r.items) == 2
     assert r.items["requer_revisao"].all()
 
 
 def test_missing_exam_explains_possible_reasons(rules):
-    r = run_audit(make_records([rec(procedimento="Hemograma completo")]),
-                  make_records([rec(data="25/03/2026")], ProfileKey.PL_HISTORICO), rules)
+    r = run_audit(
+        make_records([rec(procedimento="Hemograma completo")]),
+        make_records([rec(data="25/03/2026")], ProfileKey.PL_HISTORICO),
+        rules,
+    )
     detail = r.items[r.items["tipo"] == DivergenceType.AUSENTE_PETLOVE].iloc[0]["detalhe"]
     assert "sem laudo" in detail and "Extrato de glosa" in detail
 
@@ -283,7 +306,9 @@ def test_missing_exam_explains_possible_reasons(rules):
 
 
 def test_procedure_equivalences():
-    eq = ProcedureEquivalences([("Consulta clínica", "Atendimento ambulatorial"), ("Atendimento ambulatorial", "Consulta geral")])
+    eq = ProcedureEquivalences(
+        [("Consulta clínica", "Atendimento ambulatorial"), ("Atendimento ambulatorial", "Consulta geral")]
+    )
     assert eq.equivalent("consulta clinica", "consulta geral")  # transitivo
     assert not eq.equivalent("consulta clinica", "castracao")
 
@@ -294,7 +319,10 @@ def test_procedure_equivalences():
     from babydog_audit.engine.matcher import as_date
 
     left["data"], right["data"] = as_date(left["data"]), as_date(right["data"])
-    assert score_pair(left, right, rules, ProcedureEquivalences(rules.procedure_equivalences)).components["procedimento"] == 100
+    assert (
+        score_pair(left, right, rules, ProcedureEquivalences(rules.procedure_equivalences)).components["procedimento"]
+        == 100
+    )
 
 
 def test_rules_roundtrip():
@@ -317,9 +345,7 @@ def test_invalid_records_are_ignored_and_counted(rules):
 
 
 def test_financial_never_compares_different_natures(rules):
-    sv = make_records(
-        [rec(valor="162,00", natureza_valor="Recebimento")], ProfileKey.SV_FINANCEIRO
-    )
+    sv = make_records([rec(valor="162,00", natureza_valor="Recebimento")], ProfileKey.SV_FINANCEIRO)
     pl = make_records(
         [rec(valor=180.0, natureza_valor="Valor autorizado"), rec(valor=162.0, natureza_valor="Repasse")],
         ProfileKey.PL_FINANCEIRO,

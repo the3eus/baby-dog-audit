@@ -40,8 +40,15 @@ HEADERS = ["Data", "Paciente", "Tutor", "Procedimento", "Valor", "Situação"]
 NOV = "Período: 01/11/2026 a 30/11/2026"
 
 
-def row(day="03/11/2026", pet="Thor", tutor="Mariana Albuquerque", service="Consulta clínica",
-        value="R$ 180,00", status="Realizado", *more):
+def row(
+    day="03/11/2026",
+    pet="Thor",
+    tutor="Mariana Albuquerque",
+    service="Consulta clínica",
+    value="R$ 180,00",
+    status="Realizado",
+    *more,
+):
     return (day, pet, tutor, service, value, status, *more)
 
 
@@ -55,10 +62,21 @@ class FakePdfs:
     def add(self, name, rows=(), headers=HEADERS, *, text=NOV, totals=(), pages=None, error=None, **info):
         content = f"{name}|{rows!r}|{headers!r}|{text}".encode()
         if error is None:
-            pdf = PdfInfo(pages=max(pages or [1]), strategy="tabela", context_text=text,
-                          row_pages=pages or [1] * len(rows), declared_totals=list(totals), **info)
-            table = RawTable(pd.DataFrame(list(rows), columns=list(headers)), name, "pdf",
-                             hashlib.sha256(content).hexdigest(), pdf=pdf)
+            pdf = PdfInfo(
+                pages=max(pages or [1]),
+                strategy="tabela",
+                context_text=text,
+                row_pages=pages or [1] * len(rows),
+                declared_totals=list(totals),
+                **info,
+            )
+            table = RawTable(
+                pd.DataFrame(list(rows), columns=list(headers)),
+                name,
+                "pdf",
+                hashlib.sha256(content).hexdigest(),
+                pdf=pdf,
+            )
         else:
             table = error
         self.tables[content] = table
@@ -143,16 +161,19 @@ def test_petlove_pdf_with_only_the_total_is_explained(pdfs):
     assert simplesvet.status == FileStatus.ERRO
 
 
-@pytest.mark.parametrize(("text", "metadata", "expected"), [
-    ("Relatório emitido por SimplesVet", {}, SV),
-    ("https://app.simples.vet/vendas", {}, SV),
-    ("Categoria: Repasse Petlove", {}, None),  # a palavra sozinha não prova nada
-    ("Consulta simples. Veterinário: Ana", {}, None),
-    ("Central de Saúde", {}, PL),
-    ("", {"Title": "Central Petlove"}, PL),
-    ("CNPJ 10.864.846/0033-00", {}, PL),
-    ("SimplesVet - conciliação da Central de Saúde", {}, SV),
-])
+@pytest.mark.parametrize(
+    ("text", "metadata", "expected"),
+    [
+        ("Relatório emitido por SimplesVet", {}, SV),
+        ("https://app.simples.vet/vendas", {}, SV),
+        ("Categoria: Repasse Petlove", {}, None),  # a palavra sozinha não prova nada
+        ("Consulta simples. Veterinário: Ana", {}, None),
+        ("Central de Saúde", {}, PL),
+        ("", {"Title": "Central Petlove"}, PL),
+        ("CNPJ 10.864.846/0033-00", {}, PL),
+        ("SimplesVet - conciliação da Central de Saúde", {}, SV),
+    ],
+)
 def test_source_marks(text, metadata, expected):
     assert guess_source(PdfInfo(1, "tabela", text, metadata)) == expected
 
@@ -195,8 +216,14 @@ def test_layout_is_confirmed_once_and_reused_from_the_database(pdfs, db):
 
     # Mesmo layout com outra ordem, maiúsculas e sem acento
     shuffled = ["VALOR", "situacao", "Data", "Tutor", "Procedimento", "PACIENTE"]
-    later = read_files([pdfs.add("nov.pdf", [("R$ 90,00", "Realizado", "04/11/2026", "Ana Lima", "Retorno", "Nina")],
-                                 headers=shuffled)], [])
+    later = read_files(
+        [
+            pdfs.add(
+                "nov.pdf", [("R$ 90,00", "Realizado", "04/11/2026", "Ana Lima", "Retorno", "Nina")], headers=shuffled
+            )
+        ],
+        [],
+    )
     batch = prepare_batch(later, load_layouts(db))
     assert not batch.pending
     record = batch.prepared[0].records.iloc[0]
@@ -211,8 +238,12 @@ def test_unconfirmed_layout_blocks_the_run_and_nothing_is_assumed(pdfs):
 def test_date_printed_once_per_group(pdfs):
     """O leitor cria "Data (preenchido)" só quando precisa: o layout continua sendo o mesmo."""
     filled = {"Data": "Data (preenchido)"}
-    grouped = pdfs.add("a.pdf", [row() + ("03/11/2026",), row("", pet="Nina") + ("03/11/2026",)],
-                       [*HEADERS, "Data (preenchido)"], filled_columns=filled)
+    grouped = pdfs.add(
+        "a.pdf",
+        [row() + ("03/11/2026",), row("", pet="Nina") + ("03/11/2026",)],
+        [*HEADERS, "Data (preenchido)"],
+        filled_columns=filled,
+    )
     single = pdfs.add("b.pdf", [row(pet="Nina")])
     with_copy, without = read_files([grouped, single], [])
     assert with_copy.signature == without.signature
@@ -225,8 +256,19 @@ def test_date_printed_once_per_group(pdfs):
 
 def test_report_type_is_suggested_from_the_content_when_headers_are_not_enough(pdfs):
     headers = ["Data", "Pet", "Serviço", "Valor", "Tipo"]
-    money = pdfs.add("fin.pdf", [("03/11/2026", "Thor", "Consulta", "162,00", "Repasse"), ("03/11/2026", "Thor", "Consulta", "18,00", "Comissão")], headers)
-    visits = pdfs.add("at.pdf", [("03/11/2026", "Thor", "Consulta", "162,00", "Serviço"), ("04/11/2026", "Nina", "Vacina", "18,00", "Produto")], headers)
+    money = pdfs.add(
+        "fin.pdf",
+        [
+            ("03/11/2026", "Thor", "Consulta", "162,00", "Repasse"),
+            ("03/11/2026", "Thor", "Consulta", "18,00", "Comissão"),
+        ],
+        headers,
+    )
+    visits = pdfs.add(
+        "at.pdf",
+        [("03/11/2026", "Thor", "Consulta", "162,00", "Serviço"), ("04/11/2026", "Nina", "Vacina", "18,00", "Produto")],
+        headers,
+    )
     assert [suggest_audit_type(f.raw)[0] for f in read_files([], [money, visits])] == [FIN, OP]
 
 
@@ -245,8 +287,10 @@ def test_plan_filter_leaves_private_sales_out_after_the_total_check(pdfs, db):
     sv = pdfs.add("sv.pdf", rows, headers, totals=[total(270)])
     pl = pdfs.add("pl.pdf", [row()])
     files = read_files([sv], [pl])
-    configs = {(SV, files[0].signature): config_for(files[0], plan_filter=PlanFilter("Convênio", ("petlove",))),
-               (PL, files[1].signature): config_for(files[1])}
+    configs = {
+        (SV, files[0].signature): config_for(files[0], plan_filter=PlanFilter("Convênio", ("petlove",))),
+        (PL, files[1].signature): config_for(files[1]),
+    }
     batch = prepare_batch(files, configs)
     assert batch.prepared[0].control.result == ControlResult.CONFERE  # total inclui os particulares
     assert batch.prepared[0].filtered_out == 1 and not batch.private_sales_default
@@ -267,24 +311,27 @@ def test_filter_that_matches_nothing_is_an_error_not_an_empty_audit(pdfs):
 # ------------------------------------------------------------------ total impresso
 
 
-@pytest.mark.parametrize(("totals", "result", "difference"), [
-    ([total(270)], ControlResult.CONFERE, 0),
-    ([total(300)], ControlResult.NAO_CONFERE, -30),
-    ([], ControlResult.SEM_TOTAL, None),
-    ([total(100, grand=False), total(170, grand=False)], ControlResult.CONFERE, 0),
-    ([total(270), total(50, grand=False)], ControlResult.CONFERE, 0),  # total geral vale mais que subtotal
-    ([total(270), total(2, "quantidade")], ControlResult.CONFERE, 0),
-    ([total(270), total(3, "quantidade")], ControlResult.NAO_CONFERE, 0),
-    ([total(2, "quantidade")], ControlResult.CONFERE, None),
-    ([total(270, column="Valor")], ControlResult.CONFERE, 0),
-    ([total(271, column="Valor")], ControlResult.NAO_CONFERE, -1),
-    # total da coluna de valor certo não esconde o erro em outra coluna
-    ([total(270, column="Valor"), total(5, "quantidade", column="Qtd")], ControlResult.NAO_CONFERE, 0),
-    ([total(270, column="Valor"), total(4, "quantidade", column="Qtd")], ControlResult.CONFERE, 0),
-    # "Total de clientes: 1" não é o número de registros
-    ([total(270), total(1, "quantidade", grand=False)], ControlResult.CONFERE, 0),
-    ([total(1, "quantidade", grand=False)], ControlResult.NAO_VERIFICADO, None),
-])
+@pytest.mark.parametrize(
+    ("totals", "result", "difference"),
+    [
+        ([total(270)], ControlResult.CONFERE, 0),
+        ([total(300)], ControlResult.NAO_CONFERE, -30),
+        ([], ControlResult.SEM_TOTAL, None),
+        ([total(100, grand=False), total(170, grand=False)], ControlResult.CONFERE, 0),
+        ([total(270), total(50, grand=False)], ControlResult.CONFERE, 0),  # total geral vale mais que subtotal
+        ([total(270), total(2, "quantidade")], ControlResult.CONFERE, 0),
+        ([total(270), total(3, "quantidade")], ControlResult.NAO_CONFERE, 0),
+        ([total(2, "quantidade")], ControlResult.CONFERE, None),
+        ([total(270, column="Valor")], ControlResult.CONFERE, 0),
+        ([total(271, column="Valor")], ControlResult.NAO_CONFERE, -1),
+        # total da coluna de valor certo não esconde o erro em outra coluna
+        ([total(270, column="Valor"), total(5, "quantidade", column="Qtd")], ControlResult.NAO_CONFERE, 0),
+        ([total(270, column="Valor"), total(4, "quantidade", column="Qtd")], ControlResult.CONFERE, 0),
+        # "Total de clientes: 1" não é o número de registros
+        ([total(270), total(1, "quantidade", grand=False)], ControlResult.CONFERE, 0),
+        ([total(1, "quantidade", grand=False)], ControlResult.NAO_VERIFICADO, None),
+    ],
+)
 def test_control_check(pdfs, totals, result, difference):
     rows = [row() + ("1",), row(pet="Nina", value="R$ 90,00") + ("3",)]
     control = prepare([pdfs.add("a.pdf", rows, [*HEADERS, "Qtd"], totals=totals)], []).prepared[0].control
@@ -306,7 +353,9 @@ def test_control_hints(pdfs):
     assert control.result == ControlResult.NAO_CONFERE and "cancelados" in control.message
 
     gross = [row() + ("R$ 200,00",), row(pet="Nina", value="R$ 90,00") + ("R$ 100,00",)]
-    control = prepare([pdfs.add("b.pdf", gross, [*HEADERS, "Valor bruto"], totals=[total(300)])], []).prepared[0].control
+    control = (
+        prepare([pdfs.add("b.pdf", gross, [*HEADERS, "Valor bruto"], totals=[total(300)])], []).prepared[0].control
+    )
     assert control.result == ControlResult.CONFERE and "Valor bruto" in control.message
 
 
@@ -345,7 +394,9 @@ def test_row_number_column_does_not_hide_repeats(pdfs):
 
 def test_records_that_differ_in_an_unmapped_column_are_kept_and_reported(pdfs):
     headers = [*HEADERS, "Hora"]
-    batch = prepare([pdfs.add("a.pdf", [row() + ("09:00",)], headers), pdfs.add("b.pdf", [row() + ("15:30",)], headers)], [])
+    batch = prepare(
+        [pdfs.add("a.pdf", [row() + ("09:00",)], headers), pdfs.add("b.pdf", [row() + ("15:30",)], headers)], []
+    )
     side = batch.comparisons[0].simplesvet
     assert side.repeated == 0 and side.similar_kept == 2 and side.similar_fields == ["hora"]
     assert any("hora" in n for n in batch.notices())
@@ -359,8 +410,9 @@ def test_time_inside_the_date_separates_two_visits(pdfs):
 def test_glosa_replaces_the_same_appointment_from_another_petlove_file(pdfs, db):
     glosa_headers = ["Data", "Pet", "Cliente", "Procedimento", "Motivo da recusa"]
     history = pdfs.add("historico.pdf", [row(), row(), row(pet="Nina", tutor="Ana Lima")])
-    glosa = pdfs.add("glosa.pdf", [("03/11/2026", "Thor", "Mariana Albuquerque", "Consulta clínica", "Sem laudo")],
-                     glosa_headers)
+    glosa = pdfs.add(
+        "glosa.pdf", [("03/11/2026", "Thor", "Mariana Albuquerque", "Consulta clínica", "Sem laudo")], glosa_headers
+    )
     files = read_files([pdfs.add("sv.pdf", [row(), row(pet="Nina", tutor="Ana Lima")])], [history, glosa])
     configs = {(f.source, f.signature): config_for(f) for f in files[:2]}
     configs[(PL, files[2].signature)] = config_for(files[2], constants={"status": "GLOSADO"})
@@ -373,11 +425,19 @@ def test_glosa_replaces_the_same_appointment_from_another_petlove_file(pdfs, db)
 
 
 def test_glosa_reported_once_and_does_not_extend_the_period(pdfs, db):
-    glosa = pdfs.add("glosa.pdf", [("05/12/2026", "Rex", "Paulo Dias", "Retorno", "x"),
-                                   ("03/11/2026", "Thor", "Mariana Albuquerque", "Consulta clínica", "x")],
-                     ["Data", "Pet", "Cliente", "Procedimento", "Motivo"], text="01/11/2026 a 31/12/2026")
-    files = read_files([pdfs.add("sv.pdf", [row(), row("10/12/2026", pet="Bob", tutor="Caio Reis")],
-                                 text="01/11/2026 a 31/12/2026")], [pdfs.add("hist.pdf", [row()]), glosa])
+    glosa = pdfs.add(
+        "glosa.pdf",
+        [
+            ("05/12/2026", "Rex", "Paulo Dias", "Retorno", "x"),
+            ("03/11/2026", "Thor", "Mariana Albuquerque", "Consulta clínica", "x"),
+        ],
+        ["Data", "Pet", "Cliente", "Procedimento", "Motivo"],
+        text="01/11/2026 a 31/12/2026",
+    )
+    files = read_files(
+        [pdfs.add("sv.pdf", [row(), row("10/12/2026", pet="Bob", tutor="Caio Reis")], text="01/11/2026 a 31/12/2026")],
+        [pdfs.add("hist.pdf", [row()]), glosa],
+    )
     configs = {(f.source, f.signature): config_for(f) for f in files[:2]}
     configs[(PL, files[2].signature)] = config_for(files[2], constants={"status": "GLOSADO"})
     occ, audit, _ = run(db, prepare_batch(files, configs))
@@ -395,7 +455,9 @@ def day(d, month=11):
 
 def test_printed_period_wins_and_issue_dates_are_ignored():
     dates = [day(5), day(20)]
-    assert file_period("Emissão 01/12/2026 - 02/12/2026. Período de 01/11/2026 até 30/11/2026", dates) == Interval(day(1), day(30))
+    assert file_period("Emissão 01/12/2026 - 02/12/2026. Período de 01/11/2026 até 30/11/2026", dates) == Interval(
+        day(1), day(30)
+    )
     assert file_period("Emitido em 01/12/2026", dates) == Interval(day(5), day(20), estimated=True)
 
 
@@ -424,21 +486,27 @@ def test_common_period_is_the_default_and_left_out_records_are_listed(pdfs, db):
     occ, audit, _ = run(db, batch, separate_private=False)
     assert occ["tipo"].tolist() == ["CORRESPONDENTE"]
     assert audit["resumo"]["lote"]["fora_do_periodo"] == {"SIMPLESVET": 1, "PETLOVE": 0}
-    assert db.load_out_of_period(audit["id"])[["paciente", "arquivo", "pagina"]].values.tolist() == [["Nina", "sv.pdf", 1]]
+    assert db.load_out_of_period(audit["id"])[["paciente", "arquivo", "pagina"]].values.tolist() == [
+        ["Nina", "sv.pdf", 1]
+    ]
 
     occ, _, _ = run(db, batch, limit_to_common_period=False, separate_private=False)
     assert sorted(occ["tipo"]) == ["AUSENTE_PETLOVE", "CORRESPONDENTE"]
 
 
 def test_pair_one_day_after_the_common_period_is_still_found(pdfs, db):
-    pl = pdfs.add("pl.pdf", [row("01/12/2026"), row("01/12/2026", pet="Nina", tutor="Ana Lima")], text="01/11/2026 a 31/12/2026")
+    pl = pdfs.add(
+        "pl.pdf", [row("01/12/2026"), row("01/12/2026", pet="Nina", tutor="Ana Lima")], text="01/11/2026 a 31/12/2026"
+    )
     occ, audit, _ = run(db, prepare([pdfs.add("sv.pdf", [row("30/11/2026")])], [pl]))
     assert occ["tipo"].tolist() == ["CORRESPONDENTE"]
     assert audit["resumo"]["lote"]["fora_do_periodo"] == {"SIMPLESVET": 0, "PETLOVE": 1}
 
 
 def test_periods_that_never_meet_do_not_run_silently(pdfs):
-    batch = prepare([pdfs.add("sv.pdf", [row("03/10/2026")], text="01/10/2026 a 31/10/2026")], [pdfs.add("pl.pdf", [row()])])
+    batch = prepare(
+        [pdfs.add("sv.pdf", [row("03/10/2026")], text="01/10/2026 a 31/10/2026")], [pdfs.add("pl.pdf", [row()])]
+    )
     assert not batch.can_run() and batch.can_run(limit_to_common_period=False)
     assert any("não se cruzam" in n for n in batch.notices())
 
@@ -558,16 +626,23 @@ def test_real_pdfs_from_upload_to_result(db):
     bob = ["20/11/2026", "Bob", "Caio Reis", "Vacina", "120,00"]
 
     def pdf(issued, rows, printed_total):
-        return _real_pdf([["Lista de atendimentos"], [f"Emitido em: {issued}"], head, *rows, [f"Total geral: {printed_total}"]])
+        return _real_pdf(
+            [["Lista de atendimentos"], [f"Emitido em: {issued}"], head, *rows, [f"Total geral: {printed_total}"]]
+        )
 
-    sv = [("a.pdf", pdf("15/11/2026 08:10", [thor, nina], "270,00")), ("b.pdf", pdf("01/12/2026 09:45", [nina, bob], "210,00"))]
+    sv = [
+        ("a.pdf", pdf("15/11/2026 08:10", [thor, nina], "270,00")),
+        ("b.pdf", pdf("01/12/2026 09:45", [nina, bob], "210,00")),
+    ]
     pl = [("p.pdf", pdf("02/12/2026 11:00", [thor, bob], "310,00"))]
     batch = prepare(sv, pl)
     assert [p.control.result for p in batch.prepared.values()] == ["CONFERE", "CONFERE", "NAO_CONFERE"]
     assert batch.comparisons[0].simplesvet.repeated == 1  # a hora de emissão não impede reconhecer a Nina
     occ, _, _ = run(db, batch, separate_private=False)
     assert occ.set_index("paciente")["tipo"].to_dict() == {
-        "Thor": "CORRESPONDENTE", "Bob": "CORRESPONDENTE", "Nina": "AUSENTE_PETLOVE"
+        "Thor": "CORRESPONDENTE",
+        "Bob": "CORRESPONDENTE",
+        "Nina": "AUSENTE_PETLOVE",
     }
 
 

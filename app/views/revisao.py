@@ -107,8 +107,9 @@ if ids:
         ids,
         index=ids.index(preferred) if preferred in ids else 0,
         format_func=lambda i: (
-            lambda r: f"nº {i} — {DivergenceType(r['tipo']).label} — {r['paciente'] or '—'} "
-            f"({format_date_br(r['data'])})"
+            lambda r: (
+                f"nº {i} — {DivergenceType(r['tipo']).label} — {r['paciente'] or '—'} ({format_date_br(r['data'])})"
+            )
         )(occ.set_index("id").loc[i]),
         key=f"rev_detail_{audit['id']}",
     )
@@ -119,8 +120,14 @@ if ids:
     with c1:
         render_record_panel("SimplesVet", item["registro_sv_id"], db)
     with c2:
-        other = item["registro_relacionado_id"] if item["tipo"] == DivergenceType.POSSIVEL_DUPLICIDADE else item["registro_pl_id"]
-        render_record_panel("Petlove" if item["tipo"] != DivergenceType.POSSIVEL_DUPLICIDADE else "Registro repetido", other, db)
+        other = (
+            item["registro_relacionado_id"]
+            if item["tipo"] == DivergenceType.POSSIVEL_DUPLICIDADE
+            else item["registro_pl_id"]
+        )
+        render_record_panel(
+            "Petlove" if item["tipo"] != DivergenceType.POSSIVEL_DUPLICIDADE else "Registro repetido", other, db
+        )
 
     with st.form(f"review_form_{chosen}"):
         current = ReviewDecision(item["decisao"])
@@ -128,7 +135,8 @@ if ids:
             "Decisão",
             [d for d in DECISIONS if d != ReviewDecision.PENDENTE],
             index=max(0, [d for d in DECISIONS if d != ReviewDecision.PENDENTE].index(current))
-            if current != ReviewDecision.PENDENTE else 0,
+            if current != ReviewDecision.PENDENTE
+            else 0,
             format_func=lambda d: d.label,
             horizontal=True,
         )

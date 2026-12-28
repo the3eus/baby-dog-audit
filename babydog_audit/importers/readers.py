@@ -12,6 +12,7 @@ import pandas as pd
 from openpyxl import load_workbook
 
 from babydog_audit.importers.pdf_types import PdfInfo
+from babydog_audit.normalization.missing import is_null
 
 SEPARATORS: dict[str, str] = {
     "auto": "Automático",
@@ -56,9 +57,7 @@ def file_type_from_name(filename: str) -> str:
         return "xlsx"
     if suffix == ".pdf":
         return "pdf"
-    raise FileReadError(
-        f"Formato não suportado: '{suffix or filename}'. Envie um arquivo .pdf, .csv ou .xlsx."
-    )
+    raise FileReadError(f"Formato não suportado: '{suffix or filename}'. Envie um arquivo .pdf, .csv ou .xlsx.")
 
 
 def list_sheets(content: bytes) -> list[str]:
@@ -114,9 +113,7 @@ def read_table(
         except Exception as exc:  # arquivo corrompido ou não-xlsx
             raise FileReadError(f"Não foi possível abrir o Excel: {exc}") from exc
         chosen = sheet if sheet in sheets else sheets[0]
-        df = pd.read_excel(
-            io.BytesIO(content), sheet_name=chosen, header=header_row, dtype=object, engine="openpyxl"
-        )
+        df = pd.read_excel(io.BytesIO(content), sheet_name=chosen, header=header_row, dtype=object, engine="openpyxl")
         table = RawTable(df, filename, "xlsx", sha, sheet=chosen, sheets=sheets, header_row=header_row)
 
     table.df = _tidy(table.df)
@@ -130,8 +127,15 @@ def read_path(path: str | Path, **kwargs) -> RawTable:
     return read_table(path.read_bytes(), path.name, **kwargs)
 
 
-def guess_header_row(content: bytes, filename: str, *, separator: str = "auto", encoding: str = "auto",
-                     sheet: str | None = None, max_rows: int = 15) -> int:
+def guess_header_row(
+    content: bytes,
+    filename: str,
+    *,
+    separator: str = "auto",
+    encoding: str = "auto",
+    sheet: str | None = None,
+    max_rows: int = 15,
+) -> int:
     """Estima a linha do cabeçalho (0 = primeira).
 
     Relatórios exportados costumam ter linhas de título antes dos nomes das
@@ -172,8 +176,9 @@ def detect_separator(text: str) -> str:
         pass
     # Fallback: separador presente no maior número de linhas (ignora títulos sem separador).
     lines = [ln for ln in sample.splitlines() if ln.strip()]
-    scores = {sep: (sum(1 for ln in lines if sep in ln), sum(ln.count(sep) for ln in lines))
-              for sep in (";", ",", "\t", "|")}
+    scores = {
+        sep: (sum(1 for ln in lines if sep in ln), sum(ln.count(sep) for ln in lines)) for sep in (";", ",", "\t", "|")
+    }
     best = max(scores, key=scores.get)
     return best if scores[best][0] > 0 else ","
 
@@ -195,7 +200,7 @@ def _tidy(df: pd.DataFrame, *, keep_empty_columns: bool = False) -> pd.DataFrame
     conjunto de títulos identifica o layout do relatório).
     """
     df = df.copy()
-    blank = df.apply(lambda col: col.map(lambda v: v is None or (isinstance(v, float) and v != v) or str(v).strip() == ""))
+    blank = df.apply(lambda col: col.map(lambda v: is_null(v) or str(v).strip() == ""))
     df = df.loc[~blank.all(axis=1)] if keep_empty_columns else df.loc[~blank.all(axis=1), ~blank.all(axis=0)]
 
     names: list[str] = []

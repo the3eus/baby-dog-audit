@@ -21,6 +21,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 
 from babydog_audit.importers import pdf_reader
+from babydog_audit.importers.pdf.grid import _join_pieces
 from babydog_audit.importers.pdf_reader import (
     PdfCorruptedError,
     PdfNoTableError,
@@ -29,7 +30,13 @@ from babydog_audit.importers.pdf_reader import (
     PdfTooLargeError,
     read_pdf,
 )
-from babydog_audit.importers.readers import FileReadError, RawTable, file_type_from_name, guess_header_row, read_table
+from babydog_audit.importers.readers import (
+    FileReadError,
+    RawTable,
+    file_type_from_name,
+    guess_header_row,
+    read_table,
+)
 from babydog_audit.normalization.text import strip_accents
 from tests.pdf_factory import Col, Group, Report, Total, scanned_pdf
 
@@ -76,7 +83,11 @@ def _words(text: str) -> list[str]:
 
 def lost_words(report: Report, info, df: pd.DataFrame | None = None) -> list[str]:
     """Palavras desenhadas no PDF que não aparecem em nenhuma parte do resultado."""
-    out = [info.context_text, *info.skipped_lines, *(f"{t.label} {t.amount:.2f} {t.amount:.0f}" for t in info.declared_totals)]
+    out = [
+        info.context_text,
+        *info.skipped_lines,
+        *(f"{t.label} {t.amount:.2f} {t.amount:.0f}" for t in info.declared_totals),
+    ]
     if df is not None:
         out += [*df.columns, *(v for column in df.columns for v in df[column])]
     found = [w for text in out for w in _words(text)]
@@ -115,7 +126,10 @@ def test_table_with_and_without_borders(rules):
 @pytest.mark.parametrize("header", ["every", "first"])
 def test_several_pages(rules, header):
     rows = sample_rows(120)
-    report = Report(page_header=["Clínica Exemplo", "Relatório de vendas"], page_footer="Impresso em 28/12/2026 10:32   Página {page} de {pages}")
+    report = Report(
+        page_header=["Clínica Exemplo", "Relatório de vendas"],
+        page_footer="Impresso em 28/12/2026 10:32   Página {page} de {pages}",
+    )
     report.table(COLS, rows, rules=rules, header=header)
     table = read(report)
     assert rows_of(table) == rows
@@ -138,8 +152,13 @@ def test_wrapped_cells_join_the_right_record(valign, rules):
     r = random.Random(4)
     cols = [Col("Data", 64), Col("Tutor", 80), Col("E-mail", 90), Col("Serviço", 110), Col("Valor", 70, "r")]
     rows = [
-        [f"{1 + i % 28:02d}/11/2026", r.choice(["Inês Sá", "Mariana Conceição Albuquerque de Souza"]),
-         f"pessoa{i}.contato@exemplo.com.br", r.choice([LONG_SERVICE, "Banho", "Vacina V10"]), brl(r.randint(100, 99999))]
+        [
+            f"{1 + i % 28:02d}/11/2026",
+            r.choice(["Inês Sá", "Mariana Conceição Albuquerque de Souza"]),
+            f"pessoa{i}.contato@exemplo.com.br",
+            r.choice([LONG_SERVICE, "Banho", "Vacina V10"]),
+            brl(r.randint(100, 99999)),
+        ]
         for i in range(60)
     ]
     report = Report(page_footer="Página {page} de {pages}")
@@ -148,7 +167,16 @@ def test_wrapped_cells_join_the_right_record(valign, rules):
 
 
 def test_record_cut_by_the_page_break():
-    rows = [[f"{1 + i % 28:02d}/11/2026", PETS[i % 6], NAMES[i % 6], LONG_SERVICE + " e retorno em quinze dias", brl(1000 + i)] for i in range(40)]
+    rows = [
+        [
+            f"{1 + i % 28:02d}/11/2026",
+            PETS[i % 6],
+            NAMES[i % 6],
+            LONG_SERVICE + " e retorno em quinze dias",
+            brl(1000 + i),
+        ]
+        for i in range(40)
+    ]
     report = Report(page_header=["Clínica Exemplo"], page_footer="Página {page} de {pages}")
     report.table(COLS, rows, keep_rows=False)
     table = read(report)
@@ -188,7 +216,12 @@ def test_odd_line_inside_the_table_goes_to_skipped_lines():
 # ---------------------------------------------------------------------------
 
 
-def _plain_pdf(above: list[str], step: float = 18, size: float = 12, header: tuple[tuple[str, ...], ...] = (("Data", "Animal", "Tutor", "Serviço", "Valor"),)) -> bytes:
+def _plain_pdf(
+    above: list[str],
+    step: float = 18,
+    size: float = 12,
+    header: tuple[tuple[str, ...], ...] = (("Data", "Animal", "Tutor", "Serviço", "Valor"),),
+) -> bytes:
     buffer = io.BytesIO()
     page = canvas.Canvas(buffer, pagesize=A4)
     page.setFont("Helvetica", size)
@@ -196,8 +229,11 @@ def _plain_pdf(above: list[str], step: float = 18, size: float = 12, header: tup
     for text in above:
         page.drawString(50, y, text)
         y -= step
-    body = (("03/11/2026", "Thor", "Maria Souza", "Consulta", "100,00"), ("04/11/2026", "Mel", "João Lima", "Vacina V10", "60,50"),
-            ("05/11/2026", "Luna", "Inês Reis", "Banho", "45,00"))
+    body = (
+        ("03/11/2026", "Thor", "Maria Souza", "Consulta", "100,00"),
+        ("04/11/2026", "Mel", "João Lima", "Vacina V10", "60,50"),
+        ("05/11/2026", "Luna", "Inês Reis", "Banho", "45,00"),
+    )
     for row in (*header, *body):
         for x, text in zip(xs, row):
             page.drawString(x, y, text)
@@ -231,9 +267,17 @@ def test_title_right_above_the_header_is_context(above, step):
 @pytest.mark.parametrize("rules", ["none", "full", "horizontal"])
 @pytest.mark.parametrize("bold", [True, False])
 def test_two_line_headers(valign, rules, bold):
-    cols = [Col("Data do atendimento", 62), Col("Nome do animal", 60), Col("Veterinário responsável", 80), Col("Serviço", 120),
-            Col("Valor líquido", 50, "r")]
-    rows = [[f"{1 + i:02d}/11/2026", PETS[i % 6], NAMES[i % 6].split()[0], SERVICES[i % 5], brl(1000 + 77 * i)] for i in range(10)]
+    cols = [
+        Col("Data do atendimento", 62),
+        Col("Nome do animal", 60),
+        Col("Veterinário responsável", 80),
+        Col("Serviço", 120),
+        Col("Valor líquido", 50, "r"),
+    ]
+    rows = [
+        [f"{1 + i:02d}/11/2026", PETS[i % 6], NAMES[i % 6].split()[0], SERVICES[i % 5], brl(1000 + 77 * i)]
+        for i in range(10)
+    ]
     report = Report()
     report.text("Central de Saúde")
     report.table(cols, rows, rules=rules, valign=valign, bold_header=bold)
@@ -247,8 +291,10 @@ def test_title_spanning_some_columns_is_not_lost():
     report = Report()
     report.put(262, 60, "Valores (R$)", bold=True)
     report.y = 72
-    report.table([Col("Data", 80), Col("Animal", 80), Col("Bruto", 90, "r"), Col("Líquido", 90, "r")],
-                 [["03/11/2026", "Thor", "100,00", "90,00"], ["04/11/2026", "Mel", "50,00", "45,00"]])
+    report.table(
+        [Col("Data", 80), Col("Animal", 80), Col("Bruto", 90, "r"), Col("Líquido", 90, "r")],
+        [["03/11/2026", "Thor", "100,00", "90,00"], ["04/11/2026", "Mel", "50,00", "45,00"]],
+    )
     table = read(report)
     assert list(table.df.columns) == ["Data", "Animal", "Bruto", "Líquido"]
     assert "Valores (R$)" in table.pdf.context_text
@@ -285,9 +331,12 @@ def test_grouped_report(rules, titles, column, values):
     assert list(table.df.columns) == [*(c.title for c in cols), column]
     assert table.pdf.context_columns == [column]
     assert totals(table) == [
-        ("Subtotal", "quantidade", "3", False, "Qtd"), ("Subtotal", "valor", "160.50", False, "Valor"),
-        ("Subtotal", "quantidade", "1", False, "Qtd"), ("Subtotal", "valor", "45.00", False, "Valor"),
-        ("Total geral", "quantidade", "4", True, "Qtd"), ("Total geral", "valor", "205.50", True, "Valor"),
+        ("Subtotal", "quantidade", "3", False, "Qtd"),
+        ("Subtotal", "valor", "160.50", False, "Valor"),
+        ("Subtotal", "quantidade", "1", False, "Qtd"),
+        ("Subtotal", "valor", "45.00", False, "Valor"),
+        ("Total geral", "quantidade", "4", True, "Qtd"),
+        ("Total geral", "valor", "205.50", True, "Valor"),
     ]
     assert table.pdf.skipped_lines == []
 
@@ -295,16 +344,25 @@ def test_grouped_report(rules, titles, column, values):
 def test_group_that_continues_on_the_next_page():
     rows = [[f"{i:05d}", PETS[i % 6], "Consulta", brl(100 + i)] for i in range(90)]
     report = Report(page_footer="Página {page} de {pages}")
-    report.table([Col("Guia", 60), Col("Animal", 90), Col("Serviço", 150), Col("Valor", 80, "r")],
-                 [Group("Cliente: Mariana Souza"), *rows[:70], Group("Cliente: João Sá"), *rows[70:]])
+    report.table(
+        [Col("Guia", 60), Col("Animal", 90), Col("Serviço", 150), Col("Valor", 80, "r")],
+        [Group("Cliente: Mariana Souza"), *rows[:70], Group("Cliente: João Sá"), *rows[70:]],
+    )
     table = read(report)
     assert rows_of(table) == [[*r, "Mariana Souza" if i < 70 else "João Sá"] for i, r in enumerate(rows)]
 
 
 def test_same_total_label_for_groups_and_report():
     report = Report()
-    rows = [Group("Cliente: Mariana Souza"), ["03/11/2026", "Thor", "10,00"], Total(["Total", "", "10,00"]),
-            Group("Cliente: João Sá"), ["04/11/2026", "Mel", "20,00"], Total(["Total", "", "20,00"]), Total(["Total", "", "30,00"])]
+    rows = [
+        Group("Cliente: Mariana Souza"),
+        ["03/11/2026", "Thor", "10,00"],
+        Total(["Total", "", "10,00"]),
+        Group("Cliente: João Sá"),
+        ["04/11/2026", "Mel", "20,00"],
+        Total(["Total", "", "20,00"]),
+        Total(["Total", "", "30,00"]),
+    ]
     report.table([Col("Data", 80), Col("Animal", 80), Col("Valor", 80, "r")], rows)
     table = read(report)
     assert len(table.df) == 2
@@ -334,8 +392,11 @@ def test_total_lines_below_the_table(line, expected):
 
 
 def test_words_like_total_inside_a_record_do_not_drop_it():
-    rows = [["03/11/2026", "Thor", "Mariana Souza", "Ultrassonografia abdominal total", "100,00"],
-            ["04/11/2026", "Total", "João Sá", "Plano total", "50,00"], ["05/11/2026", "Mel", "Inês Sá", "Banho", "10,00"]]
+    rows = [
+        ["03/11/2026", "Thor", "Mariana Souza", "Ultrassonografia abdominal total", "100,00"],
+        ["04/11/2026", "Total", "João Sá", "Plano total", "50,00"],
+        ["05/11/2026", "Mel", "Inês Sá", "Banho", "10,00"],
+    ]
     cols = [*COLS[:3], Col("Serviço", 110), Col("Valor", 80, "r")]
     for rules in ("none", "full", "zebra"):
         report = Report()
@@ -367,10 +428,12 @@ def test_words_like_total_inside_a_record_do_not_drop_it():
     ],
 )
 def test_broken_emails_are_joined_and_other_words_are_not(pieces, joined):
-    assert pdf_reader._join_pieces(pieces) == joined
+    assert _join_pieces(pieces) == joined
 
 
-def _drawn(pages: list[list[tuple[float, float, str, bool]]], rules: list[tuple[float, float, float, float]] = ()) -> bytes:
+def _drawn(
+    pages: list[list[tuple[float, float, str, bool]]], rules: list[tuple[float, float, float, float]] = ()
+) -> bytes:
     """PDF com cada texto (x, y a partir do topo, texto, negrito) no lugar pedido; ``rules`` valem para todas as páginas."""
     out = io.BytesIO()
     c = canvas.Canvas(out, pagesize=A4)
@@ -407,8 +470,13 @@ def test_wrapped_total_beside_a_wrapped_value_stays_in_the_record():
     for i in range(6):
         y = 80 + 30 * i
         if i % 2:
-            page += [(40, y, f"0{i + 1}/11/2026", False), (120, y, "Ultrassonografia abdominal", False), (300, y, "-R$", False),
-                     (120, y + 11, "total", False), (300, y + 11, f"8.13{i},72", False)]
+            page += [
+                (40, y, f"0{i + 1}/11/2026", False),
+                (120, y, "Ultrassonografia abdominal", False),
+                (300, y, "-R$", False),
+                (120, y + 11, "total", False),
+                (300, y + 11, f"8.13{i},72", False),
+            ]
             expected.append([f"0{i + 1}/11/2026", "Ultrassonografia abdominal total", f"-R$ 8.13{i},72"])
         else:
             page += [(x, y, t, False) for x, t in zip(xs, (f"0{i + 1}/11/2026", "Consulta", "R$ 45,00"))]
@@ -440,7 +508,10 @@ def test_table_footer_repeated_on_every_page_counts_once():
 def test_subtotals_that_happen_to_be_equal_are_all_kept():
     footers = [[(40, "Total de Thor"), (420, "R$ 375,00")], [(40, "Total de Mel"), (420, "R$ 375,00")]]
     table = read_pdf(_footer_pages(footers), "x.pdf")
-    assert [(t.label, str(t.amount)) for t in table.pdf.declared_totals] == [("Total de Thor", "375.00"), ("Total de Mel", "375.00")]
+    assert [(t.label, str(t.amount)) for t in table.pdf.declared_totals] == [
+        ("Total de Thor", "375.00"),
+        ("Total de Mel", "375.00"),
+    ]
 
 
 def test_bordered_record_cut_by_the_page_break_is_one_record():
@@ -456,7 +527,9 @@ def test_bordered_record_cut_by_the_page_break_is_one_record():
     rules = [(40, y, 540, y) for y in (48, 68, 88, 108)] + [(x, 48, x, 108) for x in edges]
     table = read_pdf(_drawn(pages, rules), "x.pdf")
     assert rows_of(table) == [
-        list(first[0]), ["02/11/2026 14:30", "Lívia Nóbrega Magalhães", "Consulta", "R$ 180,00"], list(second[1])
+        list(first[0]),
+        ["02/11/2026 14:30", "Lívia Nóbrega Magalhães", "Consulta", "R$ 180,00"],
+        list(second[1]),
     ]
     assert table.pdf.row_pages == [1, 1, 2]
     assert table.pdf.skipped_lines == []
@@ -472,7 +545,12 @@ def test_bottom_aligned_cells_with_a_single_wrapped_one(rules):
 
 
 def _form(report: Report, k: int, per_line: int, items: list[list[str]] | None, rules: str = "none") -> dict[str, str]:
-    fields = {"Paciente": PETS[k % 6], "Tutor": NAMES[k % 6], "Data": f"{k + 1:02d}/11/2026", "Veterinário": "Dr. Caio Reis"}
+    fields = {
+        "Paciente": PETS[k % 6],
+        "Tutor": NAMES[k % 6],
+        "Data": f"{k + 1:02d}/11/2026",
+        "Veterinário": "Dr. Caio Reis",
+    }
     if items is None:
         fields |= {"Procedimento": "Consulta clínica", "Valor": brl(10000 + k)}
     report.text("Ficha de atendimento", bold=True, size=12)
@@ -513,15 +591,23 @@ def test_forms_with_items_repeat_the_fields(rules, count):
 
 def test_long_value_continues_on_the_next_line():
     report = Report()
-    report.pairs([("Paciente", "Thor"), ("Data", "03/11/2026"), ("Observação", "retorno às 14:30 combinado com o tutor, que pediu")])
+    report.pairs(
+        [
+            ("Paciente", "Thor"),
+            ("Data", "03/11/2026"),
+            ("Observação", "retorno às 14:30 combinado com o tutor, que pediu"),
+        ]
+    )
     offset = report.margin + stringWidth("Observação: ", report.bold, report.size)
     report.put(offset, report.y, "contato por telefone no dia anterior")
     report.space(14)
     report.pairs([("Valor", "R$ 180,00")])
     table = read(report)
     assert table.df.iloc[0].to_dict() == {
-        "Paciente": "Thor", "Data": "03/11/2026",
-        "Observação": "retorno às 14:30 combinado com o tutor, que pediu contato por telefone no dia anterior", "Valor": "R$ 180,00",
+        "Paciente": "Thor",
+        "Data": "03/11/2026",
+        "Observação": "retorno às 14:30 combinado com o tutor, que pediu contato por telefone no dia anterior",
+        "Valor": "R$ 180,00",
     }
 
 
@@ -532,12 +618,32 @@ def test_long_value_continues_on_the_next_line():
 
 @pytest.mark.parametrize("rules", ["none", "full", "horizontal"])
 def test_sale_cells_only_on_the_first_item(rules):
-    cols = [Col("Data e hora", 84), Col("Tutor", 100), Col("E-mail", 90), Col("Animal", 55), Col("Item", 130), Col("Qtd", 34, "r"),
-            Col("Líquido", 64, "r"), Col("Total da venda", 70, "r"), Col("Situação", 56)]
+    cols = [
+        Col("Data e hora", 84),
+        Col("Tutor", 100),
+        Col("E-mail", 90),
+        Col("Animal", 55),
+        Col("Item", 130),
+        Col("Qtd", 34, "r"),
+        Col("Líquido", 64, "r"),
+        Col("Total da venda", 70, "r"),
+        Col("Situação", 56),
+    ]
     rows = []
     for i in range(12):
-        rows.append([f"{1 + i:02d}/11/2026 10:{10 + i}", NAMES[i % 6], f"pessoa{i}.longa@exemplo.com.br" if i % 4 else "", PETS[i % 6],
-                     "Consulta", "1", "100,00", "160,00", "Baixado"])
+        rows.append(
+            [
+                f"{1 + i:02d}/11/2026 10:{10 + i}",
+                NAMES[i % 6],
+                f"pessoa{i}.longa@exemplo.com.br" if i % 4 else "",
+                PETS[i % 6],
+                "Consulta",
+                "1",
+                "100,00",
+                "160,00",
+                "Baixado",
+            ]
+        )
         rows.append(["", "", "", "", LONG_SERVICE, "1", "60,00", "", ""])
     report = Report(pagesize=landscape(A4))
     report.table(cols, rows, rules=rules)
@@ -565,15 +671,32 @@ def test_ordinary_blanks_are_not_filled():
     assert table.pdf.filled_columns == {} and table.pdf.context_columns == []
 
 
-def _sales(count: int, *, per_line: int, rules: str, header: str = "every", tail: bool = False, grand: bool = True) -> tuple[Report, list, list]:
+def _sales(
+    count: int, *, per_line: int, rules: str, header: str = "every", tail: bool = False, grand: bool = True
+) -> tuple[Report, list, list]:
     report = Report(page_header=["Vendas - Detalhado"], page_footer="Página {page} de {pages}")
-    cols = [Col("Produto ou serviço", 180), Col("Qtd", 36, "r"), Col("Unitário", 70, "r"), Col("Desconto", 70, "r"), Col("Líquido", 70, "r")]
+    cols = [
+        Col("Produto ou serviço", 180),
+        Col("Qtd", 36, "r"),
+        Col("Unitário", 70, "r"),
+        Col("Desconto", 70, "r"),
+        Col("Líquido", 70, "r"),
+    ]
     expected, declared, everything = [], [], 0
     for k in range(count):
-        fields = [("Venda", str(2000 + k)), ("Data", f"{1 + k % 28:02d}/11/2026 09:{10 + k % 50}"), ("Tutor", NAMES[k % 6]),
-                  ("E-mail", f"pessoa{k}@exemplo.com.br"), ("Animal", PETS[k % 6])]
+        fields = [
+            ("Venda", str(2000 + k)),
+            ("Data", f"{1 + k % 28:02d}/11/2026 09:{10 + k % 50}"),
+            ("Tutor", NAMES[k % 6]),
+            ("E-mail", f"pessoa{k}@exemplo.com.br"),
+            ("Animal", PETS[k % 6]),
+        ]
         end = [("Situação", "Baixado"), ("Pagamento", "Cartão de crédito")] if tail else []
-        items = [["Consulta", "1", "100,00", "0,00", "100,00"], [LONG_SERVICE, "1", "70,00", "10,00", "60,00"], ["Banho", "2", "20,00", "0,00", "40,00"]]
+        items = [
+            ["Consulta", "1", "100,00", "0,00", "100,00"],
+            [LONG_SERVICE, "1", "70,00", "10,00", "60,00"],
+            ["Banho", "2", "20,00", "0,00", "40,00"],
+        ]
         items = items[: 1 + k % 3]
         amount = [10000, 16000, 20000][k % 3]
         report.pairs(fields, per_line=per_line)
@@ -633,8 +756,10 @@ def test_uses_the_table_with_the_records_and_warns_about_the_other():
     rows = sample_rows(8)
     report = Report()
     report.text("Resumo por serviço", bold=True)
-    report.table([Col("Serviço", 150), Col("Quantidade", 80, "r"), Col("Soma", 80, "r")],
-                 [["Consulta", "5", "500,00"], ["Banho", "3", "90,00"], Total(["Total", "8", "590,00"])])
+    report.table(
+        [Col("Serviço", 150), Col("Quantidade", 80, "r"), Col("Soma", 80, "r")],
+        [["Consulta", "5", "500,00"], ["Banho", "3", "90,00"], Total(["Total", "8", "590,00"])],
+    )
     report.space(20)
     report.text("Atendimentos", bold=True)
     report.table(COLS, rows)
@@ -665,7 +790,14 @@ def test_same_header_in_several_tables_is_one_set_of_records():
 
 @pytest.mark.parametrize("rules", ["none", "full"])
 def test_long_names_beside_narrow_columns_and_blank_cells(rules):
-    cols = [Col("Nº", 40), Col("Tutor", 92), Col("Qtd", 28, "r"), Col("Bruto", 58, "r"), Col("Repasse", 58, "r"), Col("Obs.", 60)]
+    cols = [
+        Col("Nº", 40),
+        Col("Tutor", 92),
+        Col("Qtd", 28, "r"),
+        Col("Bruto", 58, "r"),
+        Col("Repasse", 58, "r"),
+        Col("Obs.", 60),
+    ]
     rows = [
         ["1", "Maria Antônia Albuquerque", "1", "9.999,99", "", ""],
         ["2", "", "12", "10,00", "5,00", "ok"],
@@ -698,8 +830,16 @@ def test_rotated_pages(rotate):
 
 
 def test_header_words_close_together():
-    cols = [Col("Dt. venda", 46), Col("Nº guia", 38), Col("Vl. bruto", 44, "r"), Col("Vl. líq.", 40, "r"), Col("Sit.", 40)]
-    rows = [[f"{i + 1:02d}/11/2026", str(70000 + i), brl(5000 + 313 * i), brl(4000 + 211 * i), "Pago"] for i in range(15)]
+    cols = [
+        Col("Dt. venda", 46),
+        Col("Nº guia", 38),
+        Col("Vl. bruto", 44, "r"),
+        Col("Vl. líq.", 40, "r"),
+        Col("Sit.", 40),
+    ]
+    rows = [
+        [f"{i + 1:02d}/11/2026", str(70000 + i), brl(5000 + 313 * i), brl(4000 + 211 * i), "Pago"] for i in range(15)
+    ]
     for apart in (False, True):
         report = Report(size=8, words_apart=apart)
         report.table(cols, rows, pad=2)
@@ -717,7 +857,11 @@ def test_generator_that_places_word_by_word():
 
 def test_columns_without_cells_are_kept_only_for_pdf():
     cols = [Col("Data", 80), Col("Animal", 80), Col("Autorização", 80), Col("Valor", 80, "r")]
-    rows = [["03/11/2026", "Thor", "", "10,00"], ["04/11/2026", "Mel", "", "20,00"], ["05/11/2026", "Luna", "", "30,00"]]
+    rows = [
+        ["03/11/2026", "Thor", "", "10,00"],
+        ["04/11/2026", "Mel", "", "20,00"],
+        ["05/11/2026", "Luna", "", "30,00"],
+    ]
     for rules in ("none", "full"):
         report = Report()
         report.table(cols, rows, rules=rules)
@@ -734,7 +878,10 @@ def test_columns_without_cells_are_kept_only_for_pdf():
 
 def test_repeated_column_titles_become_unique():
     report = Report()
-    report.table([Col("Data", 80), Col("Valor", 80, "r"), Col("Valor", 80, "r")], [["03/11/2026", "1,00", "2,00"], ["04/11/2026", "3,00", "4,00"]])
+    report.table(
+        [Col("Data", 80), Col("Valor", 80, "r"), Col("Valor", 80, "r")],
+        [["03/11/2026", "1,00", "2,00"], ["04/11/2026", "3,00", "4,00"]],
+    )
     table = read(report)
     assert len(set(table.df.columns)) == 3
     assert rows_of(table) == [["03/11/2026", "1,00", "2,00"], ["04/11/2026", "3,00", "4,00"]]
@@ -815,7 +962,10 @@ def test_damaged_pdf(cut):
 def test_damaged_pdf_keeps_the_original_error_as_cause():
     with pytest.raises(PdfCorruptedError) as error:
         read_pdf(b"%PDF-1.4\nlixo", "x.pdf")
-    assert str(error.value) == "Não foi possível abrir o PDF: o arquivo está corrompido ou incompleto. Gere o relatório de novo no sistema."
+    assert (
+        str(error.value)
+        == "Não foi possível abrir o PDF: o arquivo está corrompido ou incompleto. Gere o relatório de novo no sistema."
+    )
     assert error.value.__cause__ is not None
 
 
@@ -887,7 +1037,13 @@ def test_pdf_library_is_loaded_only_when_needed():
         "import sys; from babydog_audit.importers.readers import read_table; "
         "read_table(b'a;b\\n1;2\\n', 'x.csv'); print('pdfplumber' in sys.modules)"
     )
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=str(pdf_reader.__file__).split("babydog_audit")[0])
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=str(pdf_reader.__file__).split("babydog_audit")[0],
+    )
     assert out.stdout.strip() == "False"
 
 
@@ -900,9 +1056,22 @@ def _random_report(seed: int) -> tuple[Report, list[str], list[list[str]]]:
     r = random.Random(seed)
     size = r.choice([8, 9, 10])
     makers = {
-        "Data": (lambda: f"{r.randint(1, 28):02d}/{r.randint(1, 12):02d}/2026" + r.choice(["", f" {r.randint(8, 19):02d}:{r.randint(10, 59)}"]), 66, "l"),
+        "Data": (
+            lambda: (
+                f"{r.randint(1, 28):02d}/{r.randint(1, 12):02d}/2026"
+                + r.choice(["", f" {r.randint(8, 19):02d}:{r.randint(10, 59)}"])
+            ),
+            66,
+            "l",
+        ),
         "Animal": (lambda: r.choice(PETS), 62, "l"),
-        "Nome do tutor": (lambda: " ".join(r.sample(["Mariana", "João", "Conceição", "Sá", "Albuquerque", "Nóbrega"], r.randint(1, 4))), 88, "l"),
+        "Nome do tutor": (
+            lambda: " ".join(
+                r.sample(["Mariana", "João", "Conceição", "Sá", "Albuquerque", "Nóbrega"], r.randint(1, 4))
+            ),
+            88,
+            "l",
+        ),
         "Serviço": (lambda: r.choice([*SERVICES, LONG_SERVICE]), 110, "l"),
         "E-mail": (lambda: f"contato{r.randint(1, 999)}@exemplo.com.br", 96, "l"),
         "Qtd": (lambda: str(r.randint(1, 20)), 34, "r"),
@@ -912,15 +1081,28 @@ def _random_report(seed: int) -> tuple[Report, list[str], list[list[str]]]:
     names = ["Data", "Valor", *r.sample([n for n in makers if n not in ("Data", "Valor")], r.randint(1, 6))]
     r.shuffle(names)
     optional = {n for n in names if n not in ("Data", "Valor") and r.random() < 0.3}
-    rows = [["" if n in optional and r.random() < 0.3 else makers[n][0]() for n in names] for _ in range(r.choice([5, 20, 60]))]
-    report = Report(pagesize=landscape(A4), size=size, words_apart=r.random() < 0.2,
-                    page_header=r.choice([[], ["Clínica Exemplo", "Relatório de vendas"]]),
-                    page_footer=r.choice(["", "Página {page} de {pages}", "Impresso em 28/12/2026 10:32   Página {page}/{pages}"]))
+    rows = [
+        ["" if n in optional and r.random() < 0.3 else makers[n][0]() for n in names]
+        for _ in range(r.choice([5, 20, 60]))
+    ]
+    report = Report(
+        pagesize=landscape(A4),
+        size=size,
+        words_apart=r.random() < 0.2,
+        page_header=r.choice([[], ["Clínica Exemplo", "Relatório de vendas"]]),
+        page_footer=r.choice(["", "Página {page} de {pages}", "Impresso em 28/12/2026 10:32   Página {page}/{pages}"]),
+    )
     for title in r.sample(["Relatório", "Central de Saúde - lista", "Vendas do mês"], r.randint(0, 2)):
         report.text(title, after=size * r.choice([0.3, 0.7, 1.2]))
-    report.table([Col(n, makers[n][1] * size / 9 * r.uniform(1, 1.2), makers[n][2]) for n in names], rows,
-                 rules=r.choice(["none", "none", "full", "horizontal", "vertical", "zebra"]), valign=r.choice(["top", "middle"]),
-                 header=r.choice(["every", "first"]), pad=r.choice([2, 3, 5]), bold_header=r.random() < 0.7)
+    report.table(
+        [Col(n, makers[n][1] * size / 9 * r.uniform(1, 1.2), makers[n][2]) for n in names],
+        rows,
+        rules=r.choice(["none", "none", "full", "horizontal", "vertical", "zebra"]),
+        valign=r.choice(["top", "middle"]),
+        header=r.choice(["every", "first"]),
+        pad=r.choice([2, 3, 5]),
+        bold_header=r.random() < 0.7,
+    )
     return report, names, rows
 
 

@@ -11,6 +11,7 @@ from rapidfuzz import fuzz
 
 from babydog_audit.domain.enums import MatchLevel
 from babydog_audit.engine.rules import AuditRules, ProcedureEquivalences
+from babydog_audit.normalization.missing import is_null
 
 
 @dataclass
@@ -22,7 +23,7 @@ class PairScore:
 
 
 def _blank(v: Any) -> bool:
-    return v is None or (isinstance(v, float) and v != v) or v == ""
+    return is_null(v) or v == ""
 
 
 def name_similarity(a: str, b: str) -> float | None:

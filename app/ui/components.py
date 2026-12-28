@@ -19,6 +19,7 @@ from babydog_audit.domain.enums import (
     Severity,
 )
 from babydog_audit.normalization.dates import format_date_br
+from babydog_audit.normalization.missing import is_null
 from babydog_audit.normalization.money import format_brl
 from babydog_audit.storage.db import Database
 
@@ -45,9 +46,7 @@ def no_math(text: str) -> str:
 
 
 def page_header(title: str, subtitle: str = "") -> None:
-    st.markdown(
-        f'<div class="bd-header"><h1>{esc(title)}</h1><p>{esc(subtitle)}</p></div>', unsafe_allow_html=True
-    )
+    st.markdown(f'<div class="bd-header"><h1>{esc(title)}</h1><p>{esc(subtitle)}</p></div>', unsafe_allow_html=True)
 
 
 def kpi_grid(items: list[tuple[str, Any, str, str | None]]) -> None:
@@ -67,8 +66,7 @@ def badge_html(tipo: str, count: int | None = None) -> str:
     color = DIVERGENCE_COLORS[t]
     text = t.label + (f" · {count}" if count is not None else "")
     return (
-        f'<span class="bd-badge" style="color:{color};border-color:{color}66;background:{color}1A">'
-        f"{esc(text)}</span>"
+        f'<span class="bd-badge" style="color:{color};border-color:{color}66;background:{color}1A">{esc(text)}</span>'
     )
 
 
@@ -204,9 +202,12 @@ OCCURRENCE_COLUMN_CONFIG = {
 
 def render_record_panel(title: str, record_id: Any, db: Database) -> None:
     """Mostra o registro normalizado + a linha original do arquivo."""
-    if record_id is None or (isinstance(record_id, float) and record_id != record_id):
-        st.markdown(f'<div class="bd-panel"><h4>{esc(title)}</h4><span style="color:#8A97B1">'
-                    "Sem registro correspondente.</span></div>", unsafe_allow_html=True)
+    if is_null(record_id):
+        st.markdown(
+            f'<div class="bd-panel"><h4>{esc(title)}</h4><span style="color:#8A97B1">'
+            "Sem registro correspondente.</span></div>",
+            unsafe_allow_html=True,
+        )
         return
     raw = db.load_raw_record(int(record_id))
     with db.connect() as conn:
@@ -244,8 +245,14 @@ def components_bars(components_json: str | None) -> None:
     comps = json.loads(components_json) if components_json else {}
     if not comps:
         return
-    labels = {"paciente": "Paciente", "tutor": "Tutor", "data": "Data", "procedimento": "Serviço",
-              "veterinario": "Veterinário", "valor": "Valor"}
+    labels = {
+        "paciente": "Paciente",
+        "tutor": "Tutor",
+        "data": "Data",
+        "procedimento": "Serviço",
+        "veterinario": "Veterinário",
+        "valor": "Valor",
+    }
     st.caption("Semelhança por campo (0–100)")
     for key in ["paciente", "tutor", "data", "procedimento", "veterinario", "valor"]:
         if key in comps:

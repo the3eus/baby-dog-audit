@@ -18,7 +18,7 @@ def is_blank(value: Any) -> bool:
         return True
     try:
         # NaN / NaT / pd.NA
-        if value != value:  # noqa: PLR0124
+        if value != value:
             return True
     except (TypeError, ValueError):
         pass

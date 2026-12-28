@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
@@ -16,11 +17,23 @@ from babydog_audit.bulk.layout import LayoutConfig, header_keys
 from babydog_audit.bulk.period import Interval, file_period
 from babydog_audit.domain.enums import AuditType, Source, StatusAtendimento
 from babydog_audit.importers.mapping import apply_mapping, validate_mapping
+from babydog_audit.normalization.missing import is_null
 from babydog_audit.normalization.text import normalize_text
 
 # Campos que, juntos, dizem que dois registros são o mesmo.
-_IDENTITY = ["data", "paciente_norm", "tutor_norm", "veterinario_norm", "procedimento_norm", "valor",
-             "coparticipacao", "status", "status_original", "natureza_valor", "id_externo"]
+_IDENTITY = [
+    "data",
+    "paciente_norm",
+    "tutor_norm",
+    "veterinario_norm",
+    "procedimento_norm",
+    "valor",
+    "coparticipacao",
+    "status",
+    "status_original",
+    "natureza_valor",
+    "id_externo",
+]
 _TIME = re.compile(r"\b(\d{1,2}:\d{2})")
 
 
@@ -118,8 +131,17 @@ def consolidate(source: Source, audit_type: AuditType, files: list[PreparedFile]
     records = pd.DataFrame.from_records(
         [r for frame in frames for r in frame.to_dict(orient="records")], columns=list(frames[0].columns)
     )
-    return Side(source, audit_type, files, records, raw_rows, repeated=sum(repeated.values()),
-                replaced_by_glosa=len(replaced), similar_kept=similar, similar_fields=fields_)
+    return Side(
+        source,
+        audit_type,
+        files,
+        records,
+        raw_rows,
+        repeated=sum(repeated.values()),
+        replaced_by_glosa=len(replaced),
+        similar_kept=similar,
+        similar_fields=fields_,
+    )
 
 
 Position = tuple[int, int]  # (nº do arquivo, nº da linha dentro dele)
@@ -141,7 +163,8 @@ def _identity_keys(files: list[PreparedFile]) -> tuple[dict[Position, tuple], di
     mapped = {key for f in files for key in f.config.mapping.columns.values()}
     shared = set.intersection(*(set(h) for h in headers)) - mapped
     extras = sorted(
-        k for k in shared
+        k
+        for k in shared
         if not _is_row_number([f.raw[h[k]] for f, h in zip(files, headers, strict=True)])
         and not _is_file_label(k, files, headers)
     )
@@ -200,8 +223,10 @@ def _covered_by_glosa(files: list[PreparedFile], already_dropped: set[Position])
     replaced: dict[Position, Position] = {}
     for position, glosa in glosados:
         options = [
-            (other, rec) for other, rec in others[(glosa["paciente_norm"], glosa["data"])]
-            if other not in replaced and other[0] != position[0]
+            (other, rec)
+            for other, rec in others[(glosa["paciente_norm"], glosa["data"])]
+            if other not in replaced
+            and other[0] != position[0]
             and _compatible(glosa["tutor_norm"], rec["tutor_norm"])
             and _compatible(glosa["procedimento_norm"], rec["procedimento_norm"])
         ]
@@ -229,8 +254,9 @@ def _similar_kept(
             continue
         count += len(positions)
         for key in extras:
-            values = {normalize_text(files[i].raw[header_keys(files[i].raw.columns)[key]].iloc[pos])
-                      for i, pos in positions}
+            values = {
+                normalize_text(files[i].raw[header_keys(files[i].raw.columns)[key]].iloc[pos]) for i, pos in positions
+            }
             if len(values) > 1:
                 names.add(key)
     return count, sorted(names) or (["horário"] if count else [])
@@ -252,14 +278,14 @@ def _is_row_number(columns: list[pd.Series]) -> bool:
         if not all(t.isdigit() for t in texts):
             return False
         numbers = [int(t) for t in texts]
-        if any(b - a != 1 for a, b in zip(numbers, numbers[1:], strict=False)):
+        if any(b - a != 1 for a, b in itertools.pairwise(numbers)):
             return False
         checked = checked or len(numbers) >= 3
     return checked
 
 
 def _hashable(value: Any) -> Any:
-    if value is None or (isinstance(value, float) and value != value) or value is pd.NaT:
+    if is_null(value) or value is pd.NaT:
         return None
     return value
 

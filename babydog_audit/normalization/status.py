@@ -10,17 +10,43 @@ from babydog_audit.normalization.text import normalize_text
 _STATUS_KEYWORDS: list[tuple[StatusAtendimento, tuple[str, ...]]] = [
     # A ordem importa: "nao realizado" precisa ser testado antes de "realizado".
     # "Não efetivado" (negado, recusado, não autorizado) também conta como cancelado.
-    (StatusAtendimento.CANCELADO, (
-        "cancel", "estorn", "anulad", "nao realizado", "desist", "no show", "faltou",
-        "negad", "recusad", "nao autoriz", "nao aprovad",
-    )),
+    (
+        StatusAtendimento.CANCELADO,
+        (
+            "cancel",
+            "estorn",
+            "anulad",
+            "nao realizado",
+            "desist",
+            "no show",
+            "faltou",
+            "negad",
+            "recusad",
+            "nao autoriz",
+            "nao aprovad",
+        ),
+    ),
     (StatusAtendimento.GLOSADO, ("glosa",)),
     (StatusAtendimento.ORCAMENTO, ("orcamento",)),
     (StatusAtendimento.PENDENTE, ("pend", "aguard", "em aberto", "em analise", "analise", "em atendimento")),
     (StatusAtendimento.AGENDADO, ("agend", "marcad")),
-    (StatusAtendimento.REALIZADO, ("realiz", "conclu", "finaliz", "atendid", "efetuad", "executad", "aprovad", "autorizad", "pago",
-                                   # SimplesVet: status da venda fala de pagamento (Baixado, Baixa parcial)
-                                   "baixad", "baixa parcial")),
+    (
+        StatusAtendimento.REALIZADO,
+        (
+            "realiz",
+            "conclu",
+            "finaliz",
+            "atendid",
+            "efetuad",
+            "executad",
+            "aprovad",
+            "autorizad",
+            "pago",
+            # SimplesVet: status da venda fala de pagamento (Baixado, Baixa parcial)
+            "baixad",
+            "baixa parcial",
+        ),
+    ),
 ]
 
 _NATUREZA_KEYWORDS: list[tuple[NaturezaValor, tuple[str, ...]]] = [

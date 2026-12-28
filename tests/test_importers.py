@@ -16,7 +16,9 @@ from babydog_audit.importers.mapping import (
 from babydog_audit.importers.profiles import PROFILES, ProfileKey
 from babydog_audit.importers.readers import FileReadError, detect_separator, read_table
 
-CSV_ROWS = "Animal{s}Responsável{s}Data{s}Valor\nThor{s}Mariana{s}03/11/2026{s}R$ 180,00\nMel{s}Patrícia{s}04/11/2026{s}95\n"
+CSV_ROWS = (
+    "Animal{s}Responsável{s}Data{s}Valor\nThor{s}Mariana{s}03/11/2026{s}R$ 180,00\nMel{s}Patrícia{s}04/11/2026{s}95\n"
+)
 
 
 @pytest.mark.parametrize("sep", [";", ",", "\t", "|"])
@@ -37,21 +39,21 @@ def test_read_csv_detects_encoding(encoding):
 
 
 def test_read_csv_keeps_values_as_text():
-    content = "Codigo;Valor\n00123;1.234,56\n".encode()
+    content = b"Codigo;Valor\n00123;1.234,56\n"
     table = read_table(content, "a.csv")
     assert table.df.iloc[0]["Codigo"] == "00123"  # zeros à esquerda preservados
     assert table.df.iloc[0]["Valor"] == "1.234,56"
 
 
 def test_read_csv_drops_empty_rows_and_columns_and_names_unnamed():
-    content = "A;;B\n1;;2\n;;\n3;;4\n".encode()
+    content = b"A;;B\n1;;2\n;;\n3;;4\n"
     table = read_table(content, "a.csv")
     assert len(table.df) == 2
     assert list(table.df.columns) == ["A", "B"]
 
 
 def test_read_csv_duplicate_headers_are_made_unique():
-    content = "Valor;Valor\n1;2\n".encode()
+    content = b"Valor;Valor\n1;2\n"
     table = read_table(content, "a.csv")
     assert len(set(table.columns)) == 2
 
@@ -147,14 +149,18 @@ def test_validate_reports_missing_required_and_recommended_fields():
 def test_validate_rejects_same_column_for_two_fields():
     df = pd.DataFrame({"Nome": ["Thor"], "Data": ["03/11/2026"]})
     report = validate_mapping(
-        df, PROFILES[ProfileKey.SV_ATENDIMENTOS], ColumnMapping(columns={"paciente": "Nome", "tutor": "Nome", "data": "Data"})
+        df,
+        PROFILES[ProfileKey.SV_ATENDIMENTOS],
+        ColumnMapping(columns={"paciente": "Nome", "tutor": "Nome", "data": "Data"}),
     )
     assert any("mais de um campo" in e for e in report.errors)
 
 
 def test_validate_detects_unparseable_dates():
     df = pd.DataFrame({"Pet": ["A", "B", "C"], "Data": ["ontem", "hoje", "03/11/2026"]})
-    report = validate_mapping(df, PROFILES[ProfileKey.SV_ATENDIMENTOS], ColumnMapping(columns={"paciente": "Pet", "data": "Data"}))
+    report = validate_mapping(
+        df, PROFILES[ProfileKey.SV_ATENDIMENTOS], ColumnMapping(columns={"paciente": "Pet", "data": "Data"})
+    )
     assert not report.ok
     assert any("não foram reconhecidos" in e for e in report.errors)
 
@@ -180,7 +186,9 @@ def test_apply_mapping_normalizes_and_flags_invalid_rows():
             "Sit": ["Cancelado", "Realizado", ""],
         }
     )
-    mapping = ColumnMapping(columns={"paciente": "Pet", "tutor": "Dono", "data": "Data", "valor": "Valor", "status": "Sit"})
+    mapping = ColumnMapping(
+        columns={"paciente": "Pet", "tutor": "Dono", "data": "Data", "valor": "Valor", "status": "Sit"}
+    )
     out = apply_mapping(df, PROFILES[ProfileKey.SV_ATENDIMENTOS], mapping)
     first = out.iloc[0]
     assert first["paciente"] == "Paçoca" and first["paciente_norm"] == "pacoca"
@@ -195,7 +203,9 @@ def test_apply_mapping_normalizes_and_flags_invalid_rows():
 
 
 def test_missing_information_summary():
-    msgs = missing_information_summary(PROFILES[ProfileKey.PL_HISTORICO], ColumnMapping(columns={"paciente": "x", "data": "y"}))
+    msgs = missing_information_summary(
+        PROFILES[ProfileKey.PL_HISTORICO], ColumnMapping(columns={"paciente": "x", "data": "y"})
+    )
     assert any(m.startswith("Nome do tutor (recomendado)") for m in msgs)
 
 
@@ -206,4 +216,4 @@ def test_guess_header_row_skips_title_lines():
     assert guess_header_row(xlsx, "rel.xlsx") == 1
     csv_bytes = "Relatório gerado em 01/12\n\nPet;Tutor;Valor\nThor;Mariana;180\n".encode()
     assert guess_header_row(csv_bytes, "rel.csv") == 1  # linhas em branco não contam
-    assert guess_header_row("Pet;Tutor\nThor;Mariana\n".encode(), "a.csv") == 0
+    assert guess_header_row(b"Pet;Tutor\nThor;Mariana\n", "a.csv") == 0

@@ -11,8 +11,8 @@ from babydog_audit.domain.enums import (
 from babydog_audit.domain.fields import CANONICAL_FIELDS, FieldSpec
 
 __all__ = [
-    "AuditType",
     "CANONICAL_FIELDS",
+    "AuditType",
     "DivergenceType",
     "FieldSpec",
     "MatchLevel",

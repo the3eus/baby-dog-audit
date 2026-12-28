@@ -46,8 +46,9 @@ def _reading_options(content: bytes, name: str) -> tuple[str, str, str | None, i
     with st.expander("Opções de leitura", expanded=False):
         o1, o2, o3 = st.columns(3)
         sep = o1.selectbox("Separador", list(SEPARATORS), format_func=SEPARATORS.get, disabled=not is_csv)
-        enc = o2.selectbox("Codificação", ENCODINGS, format_func=lambda e: "Automática" if e == "auto" else e,
-                           disabled=not is_csv)
+        enc = o2.selectbox(
+            "Codificação", ENCODINGS, format_func=lambda e: "Automática" if e == "auto" else e, disabled=not is_csv
+        )
         sheet = None
         if not is_csv:
             try:
@@ -58,7 +59,11 @@ def _reading_options(content: bytes, name: str) -> tuple[str, str, str | None, i
                 sheet = st.selectbox("Aba da planilha", sheets)
         guessed = guess_header_row(content, name, separator=sep, encoding=enc, sheet=sheet)
         line = o3.number_input(
-            "Linha do cabeçalho", min_value=1, max_value=50, value=guessed + 1, key=f"hdr_{name}_{sheet}",
+            "Linha do cabeçalho",
+            min_value=1,
+            max_value=50,
+            value=guessed + 1,
+            key=f"hdr_{name}_{sheet}",
             help="Detectada automaticamente. Ajuste se o relatório tiver linhas de título antes dos nomes das colunas.",
         )
     return sep, enc, sheet, guessed, int(line)
@@ -103,7 +108,9 @@ profile = PROFILES[
     c2.selectbox("Tipo de relatório", [p.key for p in profiles], format_func=lambda k: PROFILES[k].label)
 ]
 
-uploaded = st.file_uploader("Arquivo PDF, CSV ou Excel (.xlsx)", type=["pdf", "csv", "txt", "xlsx"], key=f"upload_{profile.key}")
+uploaded = st.file_uploader(
+    "Arquivo PDF, CSV ou Excel (.xlsx)", type=["pdf", "csv", "txt", "xlsx"], key=f"upload_{profile.key}"
+)
 
 if uploaded is not None:
     content = uploaded.getvalue()
@@ -135,7 +142,9 @@ if uploaded is not None:
             f"**{profile.label}**. Confira o tipo de relatório acima."
         )
     if any(str(c).startswith("Coluna ") for c in raw.columns):
-        st.info("Algumas colunas não têm nome. Se o cabeçalho não estiver na primeira linha, ajuste em *Opções de leitura*.")
+        st.info(
+            "Algumas colunas não têm nome. Se o cabeçalho não estiver na primeira linha, ajuste em *Opções de leitura*."
+        )
 
     st.markdown("**Pré-visualização (primeiras 20 linhas, como estão no arquivo)**")
     st.dataframe(raw.df.head(20), width="stretch", hide_index=True)
@@ -157,13 +166,16 @@ if uploaded is not None:
             defaults[f], origin[f] = suggestion[f], "sugestão automática — confira"
 
     key_prefix = f"map_{profile.key}_{raw.sha256[:10]}_{raw.header_row}_{raw.sheet}"
-    mapping = mapping_fields(profile, raw.columns, defaults, origin, key_prefix,
-                             date_format=saved.date_format if saved else "auto")
+    mapping = mapping_fields(
+        profile, raw.columns, defaults, origin, key_prefix, date_format=saved.date_format if saved else "auto"
+    )
 
     # ------------------------------------------------------------ validação
     report = validate_mapping(raw.df, profile, mapping)
     if report.errors:
-        st.error("**O arquivo ainda não pode ser importado:**\n\n" + "\n".join(f"- {no_math(e)}" for e in report.errors))
+        st.error(
+            "**O arquivo ainda não pode ser importado:**\n\n" + "\n".join(f"- {no_math(e)}" for e in report.errors)
+        )
     if report.warnings:
         st.warning("**Atenção:**\n\n" + "\n".join(f"- {no_math(w)}" for w in report.warnings))
     if report.ok and not report.warnings:
@@ -173,14 +185,30 @@ if uploaded is not None:
     if report.ok:
         normalized = apply_mapping(raw.df, profile, mapping, header_row=-1 if raw.pdf else raw.header_row)
         invalid = int((~normalized["valido"]).sum())
-        with st.expander(f"Pré-visualização dos dados normalizados ({len(normalized) - invalid} válidos, {invalid} ignorados)"):
-            show = normalized[["linha", "paciente", "tutor", "data", "veterinario", "procedimento", "valor",
-                               "status", "natureza_valor", "valido", "problemas"]]
+        with st.expander(
+            f"Pré-visualização dos dados normalizados ({len(normalized) - invalid} válidos, {invalid} ignorados)"
+        ):
+            show = normalized[
+                [
+                    "linha",
+                    "paciente",
+                    "tutor",
+                    "data",
+                    "veterinario",
+                    "procedimento",
+                    "valor",
+                    "status",
+                    "natureza_valor",
+                    "valido",
+                    "problemas",
+                ]
+            ]
             st.dataframe(show.head(50), width="stretch", hide_index=True)
 
     fict_default = is_fictitious_filename(uploaded.name)
-    ficticio = st.checkbox("Estes são dados fictícios (demonstração/teste)", value=fict_default,
-                           key=f"{key_prefix}_fict")
+    ficticio = st.checkbox(
+        "Estes são dados fictícios (demonstração/teste)", value=fict_default, key=f"{key_prefix}_fict"
+    )
     if st.button("Importar arquivo", type="primary", disabled=not report.ok, key=f"{key_prefix}_import"):
         import_id = db.save_import(raw, profile.key, mapping, normalized, ficticio=ficticio)
         st.session_state[f"last_import_{profile.audit_type}_{profile.source}"] = import_id
@@ -193,7 +221,10 @@ st.divider()
 st.subheader("2. Executar conferência")
 
 audit_type = st.radio(
-    "Tipo de auditoria", [AuditType.OPERACIONAL, AuditType.FINANCEIRA], format_func=lambda a: a.label, horizontal=True,
+    "Tipo de auditoria",
+    [AuditType.OPERACIONAL, AuditType.FINANCEIRA],
+    format_func=lambda a: a.label,
+    horizontal=True,
     help="Operacional compara atendimentos. Financeira compara valores, somente entre lançamentos da mesma natureza.",
 )
 imports = db.list_imports(audit_type)
@@ -214,7 +245,8 @@ def _import_picker(col, source: Source):
         format_func=lambda i: next(
             f"nº {r['id']} — {r['arquivo']} — {r['linhas_validas']}/{r['total_linhas']} válidas"
             + (" — FICTÍCIO" if r["ficticio"] else "")
-            for r in rows if int(r["id"]) == i
+            for r in rows
+            if int(r["id"]) == i
         ),
         key=f"pick_{audit_type}_{source}",
     )

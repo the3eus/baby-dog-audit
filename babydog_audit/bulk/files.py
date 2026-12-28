@@ -56,7 +56,7 @@ ReadCache = MutableMapping[str, RawTable | FileReadError]
 
 ONLY_TOTAL_HELP = (
     "Este PDF traz só o total do mês{total}, sem a lista de atendimentos. Envie o arquivo de "
-    "\"baixar relatório financeiro\" (Excel) ou um PDF da tela Histórico de Atendimentos."
+    '"baixar relatório financeiro" (Excel) ou um PDF da tela Histórico de Atendimentos.'
 )
 
 
@@ -99,7 +99,7 @@ def _read_one(source: Source, name: str, content: bytes, sha: str, cache: ReadCa
             cache[key] = _read(content, name)
         except FileReadError as exc:
             cache[key] = exc
-        except Exception as exc:  # noqa: BLE001 - um arquivo ruim não pode derrubar o lote
+        except Exception as exc:
             cache[key] = FileReadError(f"Erro inesperado na leitura ({type(exc).__name__}: {exc}).")
     result = cache[key]
 
@@ -112,8 +112,15 @@ def _read_one(source: Source, name: str, content: bytes, sha: str, cache: ReadCa
     warnings = list(raw.pdf.warnings) if raw.pdf else []
     if len(raw.sheets) > 1:
         warnings.append(f"A planilha tem {len(raw.sheets)} abas; só a aba '{raw.sheet}' foi lida.")
-    return BulkFile(source, name, sha, FileStatus.LIDO, raw=raw,
-                    signature=layout_signature(source, printed_columns(raw)), warnings=warnings)
+    return BulkFile(
+        source,
+        name,
+        sha,
+        FileStatus.LIDO,
+        raw=raw,
+        signature=layout_signature(source, printed_columns(raw)),
+        warnings=warnings,
+    )
 
 
 def _read(content: bytes, name: str) -> RawTable:
@@ -170,9 +177,9 @@ def _wrong_system(file: BulkFile, known: list[LayoutConfig]) -> list[str]:
     if file.pdf and guess_source(file.pdf) == other:
         return [f"O texto do PDF indica que ele é do sistema {other.label}. {tip}"]
     known_keys = {(c.source, c.signature) for c in known}
-    if (
-        (file.source, file.signature) not in known_keys
-        and (other, layout_signature(other, printed_columns(file.raw))) in known_keys
-    ):
+    if (file.source, file.signature) not in known_keys and (
+        other,
+        layout_signature(other, printed_columns(file.raw)),
+    ) in known_keys:
         return [f"Este layout já foi confirmado como {other.label}. {tip}"]
     return []
