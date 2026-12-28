@@ -29,13 +29,17 @@ def find_possible_duplicates(
     São *possíveis* duplicidades: dois procedimentos iguais no mesmo dia podem
     ser legítimos (ex.: duas aplicações), por isso sempre vão para revisão.
     Um registro cancelado + um relançado não é considerado duplicidade.
+
+    Código repetido, sozinho, NÃO é duplicidade: uma venda do SimplesVet tem vários
+    itens e pode reunir mais de um animal do mesmo cliente sob o mesmo código (ver
+    docs/pesquisa/simplesvet.md). Só conta quando paciente e procedimento também batem.
     """
     equivalences = ProcedureEquivalences(rules.procedure_equivalences)
     records = records_from_df(df)
     pairs: list[DuplicatePair] = []
     seen: set[tuple[Hashable, Hashable]] = set()
 
-    # 1) Mesmo código de registro repetido
+    # 1) Mesmo código, paciente e procedimento (mesmo com data ou valor diferente)
     by_id: dict[str, list[Hashable]] = defaultdict(list)
     for rid, rec in records.items():
         if rec.get("id_externo"):
@@ -43,9 +47,14 @@ def find_possible_duplicates(
     for code, ids in by_id.items():
         for i in range(len(ids)):
             for j in range(i + 1, len(ids)):
-                key = (ids[i], ids[j])
-                seen.add(key)
-                pairs.append(DuplicatePair(ids[i], ids[j], f"Mesmo código de registro ({code})."))
+                a, b = records[ids[i]], records[ids[j]]
+                if not _same_service(a, b, rules, equivalences):
+                    continue
+                if audit_type == AuditType.FINANCEIRA and a.get("natureza_valor") != b.get("natureza_valor"):
+                    continue
+                seen.add((ids[i], ids[j]))
+                pairs.append(DuplicatePair(
+                    ids[i], ids[j], f"Mesmo código de registro ({code}), paciente e procedimento."))
 
     # 2) Mesmo paciente, tutor, data, procedimento e valor
     by_day: dict[tuple, list[Hashable]] = defaultdict(list)
@@ -67,8 +76,17 @@ def find_possible_duplicates(
 
 
 def _is_duplicate(a: dict, b: dict, rules: AuditRules, eq: ProcedureEquivalences) -> bool:
-    cancel = StatusAtendimento.CANCELADO.value
-    if (a.get("status") == cancel) != (b.get("status") == cancel):
+    if not _same_service(a, b, rules, eq):
+        return False
+    va, vb = _num(a.get("valor")), _num(b.get("valor"))
+    if (va is None) != (vb is None):
+        return False
+    return rules.value_within_tolerance(va, vb)
+
+
+def _same_service(a: dict, b: dict, rules: AuditRules, eq: ProcedureEquivalences) -> bool:
+    """Mesmo paciente, tutor e procedimento, com a mesma situação (efetivado ou não)."""
+    if _void(a) != _void(b):
         return False
     ident_a = a.get("paciente_norm") or a.get("tutor_norm")
     ident_b = b.get("paciente_norm") or b.get("tutor_norm")
@@ -81,10 +99,11 @@ def _is_duplicate(a: dict, b: dict, rules: AuditRules, eq: ProcedureEquivalences
     if pa or pb:
         if not (eq.equivalent(pa, pb) or fuzz.token_sort_ratio(pa, pb) >= rules.duplicate_procedure_min):
             return False
-    va, vb = _num(a.get("valor")), _num(b.get("valor"))
-    if (va is None) != (vb is None):
-        return False
-    return rules.value_within_tolerance(va, vb)
+    return True
+
+
+def _void(rec: dict) -> bool:
+    return StatusAtendimento(rec.get("status") or "DESCONHECIDO").nao_efetivado
 
 
 def _num(v) -> float | None:

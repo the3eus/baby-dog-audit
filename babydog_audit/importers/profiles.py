@@ -66,7 +66,7 @@ PROFILES: dict[ProfileKey, ImportProfile] = {
         audit_type=AuditType.OPERACIONAL,
         obrigatorios=("paciente", "data"),
         recomendados=("tutor", "procedimento", "veterinario", "valor", "status"),
-        opcionais=("id_externo",),
+        opcionais=("coparticipacao", "id_externo"),
         motivos=_MOTIVOS_OPERACIONAIS,
     ),
     ProfileKey.SV_FINANCEIRO: ImportProfile(
@@ -76,7 +76,7 @@ PROFILES: dict[ProfileKey, ImportProfile] = {
         audit_type=AuditType.FINANCEIRA,
         obrigatorios=("data", "valor", "natureza_valor"),
         recomendados=("paciente", "tutor", "procedimento"),
-        opcionais=("veterinario", "status", "id_externo"),
+        opcionais=("coparticipacao", "veterinario", "status", "id_externo"),
         motivos=_MOTIVOS_FINANCEIROS,
     ),
     ProfileKey.PL_HISTORICO: ImportProfile(
@@ -86,7 +86,7 @@ PROFILES: dict[ProfileKey, ImportProfile] = {
         audit_type=AuditType.OPERACIONAL,
         obrigatorios=("paciente", "data"),
         recomendados=("tutor", "procedimento", "veterinario", "valor", "status"),
-        opcionais=("id_externo",),
+        opcionais=("coparticipacao", "id_externo"),
         motivos=_MOTIVOS_OPERACIONAIS,
     ),
     ProfileKey.PL_FINANCEIRO: ImportProfile(
@@ -96,7 +96,7 @@ PROFILES: dict[ProfileKey, ImportProfile] = {
         audit_type=AuditType.FINANCEIRA,
         obrigatorios=("data", "valor", "natureza_valor"),
         recomendados=("paciente", "tutor", "procedimento"),
-        opcionais=("veterinario", "status", "id_externo"),
+        opcionais=("coparticipacao", "veterinario", "status", "id_externo"),
         motivos=_MOTIVOS_FINANCEIROS,
     ),
 }

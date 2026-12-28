@@ -21,7 +21,7 @@ import pandas as pd
 
 from babydog_audit.domain.enums import AuditType, MatchLevel
 from babydog_audit.engine.rules import AuditRules, ProcedureEquivalences
-from babydog_audit.engine.scoring import PairScore, score_pair
+from babydog_audit.engine.scoring import PairScore, PairScorer
 
 
 @dataclass
@@ -64,10 +64,9 @@ def as_date(value: Any) -> date | None:
 def records_from_df(df: pd.DataFrame) -> dict[Hashable, dict[str, Any]]:
     """Registros válidos e com data, indexados pelo índice do DataFrame."""
     out: dict[Hashable, dict[str, Any]] = {}
-    for rid, row in df.iterrows():
-        if "valido" in row and not bool(row["valido"]):
+    for rid, rec in zip(df.index, df.to_dict(orient="records"), strict=True):
+        if not bool(rec.get("valido", True)):
             continue
-        rec = row.to_dict()
         rec["data"] = as_date(rec.get("data"))
         if rec["data"] is None:
             continue
@@ -81,7 +80,7 @@ def match_records(
     rules: AuditRules,
     audit_type: AuditType = AuditType.OPERACIONAL,
 ) -> MatchOutcome:
-    equivalences = ProcedureEquivalences(rules.procedure_equivalences)
+    score = PairScorer(rules, ProcedureEquivalences(rules.procedure_equivalences))
     left = records_from_df(left_df)
     right = records_from_df(right_df)
     financial = audit_type == AuditType.FINANCEIRA
@@ -100,7 +99,7 @@ def match_records(
         key_extra = lrec.get("natureza_valor") if financial else None
         for delta in range(-tol, tol + 1):
             for rid in index.get((lrec["data"] + timedelta(days=delta), key_extra), ()):
-                ps = score_pair(lrec, right[rid], rules, equivalences)
+                ps = score(lrec, right[rid])
                 evaluated += 1
                 if ps is None:
                     continue
@@ -127,17 +126,22 @@ def match_records(
     unmatched_right = [rid for rid in right if rid not in used_right]
     free_left, free_right = set(unmatched_left), set(unmatched_right)
 
+    # Só interessam as opções de registros que ficaram sem par. Agrupá-las antes evita
+    # percorrer a lista inteira de candidatos para cada par (custo quadrático).
+    # ``rank`` preserva a ordem da lista de candidatos.
+    options_left: dict[Hashable, list[tuple[int, Candidate]]] = defaultdict(list)
+    options_right: dict[Hashable, list[tuple[int, Candidate]]] = defaultdict(list)
+    for rank, cand in enumerate(candidates):
+        if cand.right_id in free_right:
+            options_left[cand.left_id].append((rank, cand))
+        if cand.left_id in free_left:
+            options_right[cand.right_id].append((rank, cand))
+
     for pair in pairs:
         floor = pair.score.score - rules.ambiguity_margin
-        pair.alternatives = [
-            c
-            for c in candidates
-            if c.score.score >= floor
-            and (
-                (c.left_id == pair.left_id and c.right_id in free_right)
-                or (c.right_id == pair.right_id and c.left_id in free_left)
-            )
-        ]
+        near = options_left.get(pair.left_id, []) + options_right.get(pair.right_id, [])
+        near.sort(key=lambda option: option[0])
+        pair.alternatives = [c for _, c in near if c.score.score >= floor]
         pair.ambiguous = bool(pair.alternatives)
 
     return MatchOutcome(pairs, unmatched_left, unmatched_right, best_left, best_right, evaluated)

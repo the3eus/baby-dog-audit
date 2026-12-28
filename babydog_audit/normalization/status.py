@@ -14,12 +14,19 @@ _STATUS_KEYWORDS: list[tuple[StatusAtendimento, tuple[str, ...]]] = [
         "cancel", "estorn", "anulad", "nao realizado", "desist", "no show", "faltou",
         "negad", "recusad", "nao autoriz", "nao aprovad",
     )),
-    (StatusAtendimento.PENDENTE, ("pend", "aguard", "em aberto", "em analise", "analise")),
+    (StatusAtendimento.GLOSADO, ("glosa",)),
+    (StatusAtendimento.ORCAMENTO, ("orcamento",)),
+    (StatusAtendimento.PENDENTE, ("pend", "aguard", "em aberto", "em analise", "analise", "em atendimento")),
     (StatusAtendimento.AGENDADO, ("agend", "marcad")),
-    (StatusAtendimento.REALIZADO, ("realiz", "conclu", "finaliz", "atendid", "efetuad", "executad", "aprovad", "autorizad", "pago")),
+    (StatusAtendimento.REALIZADO, ("realiz", "conclu", "finaliz", "atendid", "efetuad", "executad", "aprovad", "autorizad", "pago",
+                                   # SimplesVet: status da venda fala de pagamento (Baixado, Baixa parcial)
+                                   "baixad", "baixa parcial")),
 ]
 
 _NATUREZA_KEYWORDS: list[tuple[NaturezaValor, tuple[str, ...]]] = [
+    (NaturezaValor.COPARTICIPACAO, ("coparticip", "co particip")),
+    # "Valor líquido" é o vendido menos o desconto, não dinheiro recebido.
+    (NaturezaValor.COBRADO, ("valor liquid", "total liquid", "valor brut")),
     (NaturezaValor.AJUSTE, ("ajuste", "glosa", "estorno", "desconto", "correcao")),
     (NaturezaValor.COMISSAO, ("comiss", "taxa", "tarifa")),
     (NaturezaValor.AUTORIZADO, ("autoriz", "aprovad", "liberad")),

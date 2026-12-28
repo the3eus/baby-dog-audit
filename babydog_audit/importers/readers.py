@@ -1,4 +1,4 @@
-"""Leitura de arquivos CSV e XLSX com detecção de separador e codificação."""
+"""Leitura de arquivos CSV, XLSX e PDF com detecção de separador e codificação."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pandas as pd
 from openpyxl import load_workbook
+
+from babydog_audit.importers.pdf_types import PdfInfo
 
 SEPARATORS: dict[str, str] = {
     "auto": "Automático",
@@ -32,13 +34,14 @@ class RawTable:
 
     df: pd.DataFrame
     filename: str
-    file_type: str  # "csv" | "xlsx"
+    file_type: str  # "csv" | "xlsx" | "pdf"
     sha256: str
     separator: str | None = None
     encoding: str | None = None
     sheet: str | None = None
     sheets: list[str] = field(default_factory=list)
     header_row: int = 0
+    pdf: PdfInfo | None = None  # preenchido somente quando file_type == "pdf"
 
     @property
     def columns(self) -> list[str]:
@@ -51,8 +54,10 @@ def file_type_from_name(filename: str) -> str:
         return "csv"
     if suffix in {".xlsx", ".xlsm"}:
         return "xlsx"
+    if suffix == ".pdf":
+        return "pdf"
     raise FileReadError(
-        f"Formato não suportado: '{suffix or filename}'. Envie um arquivo .csv ou .xlsx."
+        f"Formato não suportado: '{suffix or filename}'. Envie um arquivo .pdf, .csv ou .xlsx."
     )
 
 
@@ -75,11 +80,16 @@ def read_table(
 ) -> RawTable:
     """Lê o conteúdo de um arquivo e devolve uma ``RawTable``.
 
-    ``header_row`` é o índice (0 = primeira linha) da linha de cabeçalho.
+    ``header_row`` é o índice (0 = primeira linha) da linha de cabeçalho. Para
+    PDF, as opções de separador, codificação, planilha e cabeçalho não se aplicam.
     """
     if not content:
         raise FileReadError("O arquivo está vazio.")
     file_type = file_type_from_name(filename)
+    if file_type == "pdf":
+        from babydog_audit.importers.pdf_reader import read_pdf  # importação tardia: evita ciclo
+
+        return read_pdf(content, filename)
     sha = hashlib.sha256(content).hexdigest()
 
     if file_type == "csv":
@@ -127,6 +137,8 @@ def guess_header_row(content: bytes, filename: str, *, separator: str = "auto", 
     Relatórios exportados costumam ter linhas de título antes dos nomes das
     colunas. O cabeçalho é a primeira linha com a maioria das células preenchidas.
     """
+    if filename.lower().endswith(".pdf"):
+        return 0  # o leitor de PDF encontra o cabeçalho sozinho
     try:
         rows = _first_rows(content, filename, separator, encoding, sheet, max_rows)
     except Exception:
@@ -176,11 +188,15 @@ def _decode(content: bytes, encoding: str) -> tuple[str, str]:
     raise FileReadError("Não foi possível identificar a codificação do arquivo (tente UTF-8 ou Windows-1252).")
 
 
-def _tidy(df: pd.DataFrame) -> pd.DataFrame:
-    """Remove linhas/colunas totalmente vazias e garante nomes de coluna únicos."""
+def _tidy(df: pd.DataFrame, *, keep_empty_columns: bool = False) -> pd.DataFrame:
+    """Remove linhas/colunas totalmente vazias e garante nomes de coluna únicos.
+
+    Com ``keep_empty_columns``, uma coluna sem nenhum valor é mantida (nos PDFs, o
+    conjunto de títulos identifica o layout do relatório).
+    """
     df = df.copy()
     blank = df.apply(lambda col: col.map(lambda v: v is None or (isinstance(v, float) and v != v) or str(v).strip() == ""))
-    df = df.loc[~blank.all(axis=1), ~blank.all(axis=0)]
+    df = df.loc[~blank.all(axis=1)] if keep_empty_columns else df.loc[~blank.all(axis=1), ~blank.all(axis=0)]
 
     names: list[str] = []
     seen: dict[str, int] = {}

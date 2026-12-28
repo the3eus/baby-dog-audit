@@ -32,42 +32,56 @@ CANONICAL_FIELDS: dict[str, FieldSpec] = {
             "Nome do paciente",
             "texto",
             "Nome do animal atendido.",
-            ("paciente", "pet", "animal", "nome do pet", "nome do animal", "nome paciente"),
+            ("paciente", "pet", "animal", "nome do pet", "nome do animal", "nome paciente", "beneficiario"),
         ),
         FieldSpec(
             "tutor",
             "Nome do tutor",
             "texto",
             "Responsável pelo animal (cliente).",
-            ("tutor", "responsavel", "cliente", "proprietario", "dono", "nome do tutor", "titular"),
+            ("tutor", "responsavel", "cliente", "proprietario", "dono", "nome do tutor", "titular",
+             "titular do plano", "nome do cliente"),
         ),
         FieldSpec(
             "data",
             "Data",
             "data",
             "Data do atendimento ou do lançamento.",
-            ("data", "data atendimento", "data do atendimento", "dt", "data lancamento", "data servico"),
+            ("data", "data atendimento", "data do atendimento", "dt", "data lancamento", "data servico",
+             "data da venda", "data e hora da venda", "data e horario da venda", "data hora"),
         ),
         FieldSpec(
             "veterinario",
             "Veterinário",
             "texto",
             "Profissional responsável pelo atendimento.",
-            ("veterinario", "medico veterinario", "profissional", "medico", "vet", "responsavel tecnico"),
+            ("veterinario", "medico veterinario", "profissional", "medico", "vet", "responsavel tecnico",
+             "usuario comissionado"),
         ),
         FieldSpec(
             "procedimento",
             "Procedimento / serviço",
             "texto",
             "Serviço, procedimento ou descrição do lançamento.",
-            ("procedimento", "servico", "descricao", "item", "produto servico", "exame"),
+            ("procedimento", "servico", "descricao", "item", "produto servico", "exame",
+             "produto ou servico", "itens"),
         ),
         FieldSpec(
             "valor",
             "Valor (R$)",
             "valor",
             "Valor monetário do atendimento ou lançamento.",
-            ("valor", "valor total", "total", "preco", "valor r", "vlr"),
+            ("valor", "valor total", "total", "preco", "valor r", "vlr", "valor liquido", "valor de repasse",
+             "valor do repasse", "valor repasse", "repasse"),
+        ),
+        FieldSpec(
+            "coparticipacao",
+            "Coparticipação (R$)",
+            "valor",
+            "Parte paga pelo tutor, quando o arquivo a mostra em coluna separada. Evita apontar como erro "
+            "uma diferença que é só a divisão entre repasse e coparticipação.",
+            ("coparticipacao", "co participacao", "valor coparticipacao", "valor da coparticipacao",
+             "valor de coparticipacao"),
         ),
         FieldSpec(
             "status",
@@ -89,10 +103,11 @@ CANONICAL_FIELDS: dict[str, FieldSpec] = {
             "Código do registro",
             "id",
             "Identificador do registro no sistema de origem (se existir).",
-            ("codigo", "id", "numero", "n atendimento", "protocolo", "guia"),
+            ("codigo", "id", "numero", "n atendimento", "protocolo", "guia", "codigo da venda"),
         ),
     )
 }
 
-OPERATIONAL_FIELDS = ("paciente", "tutor", "data", "veterinario", "procedimento", "valor", "status", "id_externo")
+OPERATIONAL_FIELDS = ("paciente", "tutor", "data", "veterinario", "procedimento", "valor", "coparticipacao",
+                      "status", "id_externo")
 FINANCIAL_FIELDS = OPERATIONAL_FIELDS + ("natureza_valor",)

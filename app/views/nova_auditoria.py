@@ -5,16 +5,14 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from app.ui.components import fictitious_banner, get_db, page_header
+from app.ui.components import fictitious_banner, get_db, no_math, page_header
+from app.ui.mapping_form import mapping_fields
 from babydog_audit.demo import is_fictitious_filename, load_demo_into_db
-from babydog_audit.domain.enums import AuditType, NaturezaValor, Source
-from babydog_audit.domain.fields import CANONICAL_FIELDS
+from babydog_audit.domain.enums import AuditType, Source
 from babydog_audit.engine import run_audit
 from babydog_audit.importers import (
     PROFILES,
-    ColumnMapping,
     FileReadError,
-    ProfileKey,
     apply_mapping,
     guess_audit_type,
     profiles_for,
@@ -23,9 +21,7 @@ from babydog_audit.importers import (
     validate_mapping,
 )
 from babydog_audit.importers.readers import ENCODINGS, SEPARATORS, guess_header_row, list_sheets
-from babydog_audit.normalization.dates import DATE_FORMATS
 
-NOT_MAPPED = "— não usar —"
 db = get_db()
 
 page_header(
@@ -33,11 +29,39 @@ page_header(
     "1) Importe o relatório de cada sistema e associe as colunas.  2) Execute a conferência.",
 )
 st.caption("🔒 Os arquivos são lidos e processados somente neste computador.")
+b1, b2 = st.columns([3, 1], vertical_alignment="center")
+b1.info("Tem vários arquivos, ou PDFs? Use a **Conferência em massa**: envie todos de uma vez e confira com um botão.")
+if b2.button("Ir para Conferência em massa", width="stretch"):
+    st.switch_page("views/conferencia_massa.py")
 
 
 @st.cache_data(show_spinner=False, max_entries=8)
 def _read(content: bytes, name: str, sep: str, enc: str, sheet: str | None, header_row: int):
     return read_table(content, name, separator=sep, encoding=enc, sheet=sheet, header_row=header_row)
+
+
+def _reading_options(content: bytes, name: str) -> tuple[str, str, str | None, int, int]:
+    """Opções que só existem em CSV e Excel: (separador, codificação, aba, cabeçalho detectado, linha escolhida)."""
+    is_csv = name.lower().endswith((".csv", ".txt"))
+    with st.expander("Opções de leitura", expanded=False):
+        o1, o2, o3 = st.columns(3)
+        sep = o1.selectbox("Separador", list(SEPARATORS), format_func=SEPARATORS.get, disabled=not is_csv)
+        enc = o2.selectbox("Codificação", ENCODINGS, format_func=lambda e: "Automática" if e == "auto" else e,
+                           disabled=not is_csv)
+        sheet = None
+        if not is_csv:
+            try:
+                sheets = list_sheets(content)
+            except Exception:
+                sheets = []
+            if len(sheets) > 1:
+                sheet = st.selectbox("Aba da planilha", sheets)
+        guessed = guess_header_row(content, name, separator=sep, encoding=enc, sheet=sheet)
+        line = o3.number_input(
+            "Linha do cabeçalho", min_value=1, max_value=50, value=guessed + 1, key=f"hdr_{name}_{sheet}",
+            help="Detectada automaticamente. Ajuste se o relatório tiver linhas de título antes dos nomes das colunas.",
+        )
+    return sep, enc, sheet, guessed, int(line)
 
 
 def _run_and_save(audit_type: AuditType, sv_id: int, pl_id: int) -> int:
@@ -79,41 +103,26 @@ profile = PROFILES[
     c2.selectbox("Tipo de relatório", [p.key for p in profiles], format_func=lambda k: PROFILES[k].label)
 ]
 
-uploaded = st.file_uploader("Arquivo CSV ou Excel (.xlsx)", type=["csv", "txt", "xlsx"], key=f"upload_{profile.key}")
+uploaded = st.file_uploader("Arquivo PDF, CSV ou Excel (.xlsx)", type=["pdf", "csv", "txt", "xlsx"], key=f"upload_{profile.key}")
 
 if uploaded is not None:
     content = uploaded.getvalue()
-    is_csv = uploaded.name.lower().endswith((".csv", ".txt"))
-    with st.expander("Opções de leitura", expanded=False):
-        o1, o2, o3 = st.columns(3)
-        sep = o1.selectbox("Separador", list(SEPARATORS), format_func=SEPARATORS.get, disabled=not is_csv)
-        enc = o2.selectbox("Codificação", ENCODINGS, format_func=lambda e: "Automática" if e == "auto" else e,
-                           disabled=not is_csv)
-        sheet = None
-        if not is_csv:
-            try:
-                sheets = list_sheets(content)
-            except Exception:
-                sheets = []
-            if len(sheets) > 1:
-                sheet = st.selectbox("Aba da planilha", sheets)
-        guessed_header = guess_header_row(content, uploaded.name, separator=sep, encoding=enc, sheet=sheet)
-        header_line = o3.number_input(
-            "Linha do cabeçalho", min_value=1, max_value=50, value=guessed_header + 1,
-            key=f"hdr_{uploaded.name}_{sheet}",
-            help="Detectada automaticamente. Ajuste se o relatório tiver linhas de título antes dos nomes das colunas.",
-        )
+    sep, enc, sheet, guessed_header, header_line = "auto", "auto", None, 0, 1
+    if not uploaded.name.lower().endswith(".pdf"):
+        sep, enc, sheet, guessed_header, header_line = _reading_options(content, uploaded.name)
     if guessed_header:
         st.caption(f"ℹ️ Cabeçalho detectado na linha {guessed_header + 1} (as linhas acima foram tratadas como título).")
 
     try:
-        raw = _read(content, uploaded.name, sep, enc, sheet, int(header_line) - 1)
+        raw = _read(content, uploaded.name, sep, enc, sheet, header_line - 1)
     except FileReadError as exc:
         st.error(f"Não foi possível ler o arquivo: {exc}")
         st.stop()
 
     info = [f"**{len(raw.df)}** linhas", f"**{len(raw.columns)}** colunas"]
-    if raw.file_type == "csv":
+    if raw.pdf:
+        info.append(f"**{raw.pdf.pages}** página(s)")
+    elif raw.file_type == "csv":
         info += [f"separador `{SEPARATORS.get(raw.separator, raw.separator)}`", f"codificação `{raw.encoding}`"]
     else:
         info.append(f"aba `{raw.sheet}`")
@@ -143,76 +152,26 @@ if uploaded is not None:
     origin: dict[str, str] = {}
     for f in profile.all_fields:
         if saved and saved.columns.get(f) in raw.columns:
-            defaults[f], origin[f] = saved.columns[f], "último mapeamento salvo"
+            defaults[f], origin[f] = saved.columns[f], "último mapeamento salvo — confira"
         elif f in suggestion:
-            defaults[f], origin[f] = suggestion[f], "sugestão automática"
+            defaults[f], origin[f] = suggestion[f], "sugestão automática — confira"
 
     key_prefix = f"map_{profile.key}_{raw.sha256[:10]}_{raw.header_row}_{raw.sheet}"
-    options = [NOT_MAPPED, *raw.columns]
-    columns_map: dict[str, str] = {}
-    constants: dict[str, str] = {}
-
-    groups = [("Obrigatórios", profile.obrigatorios), ("Recomendados", profile.recomendados), ("Opcionais", profile.opcionais)]
-    for title, fields in groups:
-        if not fields:
-            continue
-        st.markdown(f"*{title}*")
-        cols = st.columns(3)
-        for i, f in enumerate(fields):
-            spec = CANONICAL_FIELDS[f]
-            with cols[i % 3]:
-                if f == "natureza_valor":
-                    mode = st.radio(
-                        spec.label + (" *" if f in profile.obrigatorios else ""),
-                        ["Coluna do arquivo", "Mesmo valor para o arquivo inteiro"],
-                        key=f"{key_prefix}_{f}_mode",
-                        horizontal=False,
-                        help=spec.descricao,
-                    )
-                    if mode == "Coluna do arquivo":
-                        sel = st.selectbox("Coluna da natureza", options,
-                                           index=options.index(defaults[f]) if f in defaults else 0,
-                                           key=f"{key_prefix}_{f}", label_visibility="collapsed")
-                        if sel != NOT_MAPPED:
-                            columns_map[f] = sel
-                    else:
-                        constants[f] = st.selectbox(
-                            "Natureza", [n.value for n in NaturezaValor],
-                            format_func=lambda v: NaturezaValor(v).label, key=f"{key_prefix}_{f}_const",
-                            label_visibility="collapsed",
-                        )
-                    continue
-                sel = st.selectbox(
-                    spec.label + (" *" if f in profile.obrigatorios else ""),
-                    options,
-                    index=options.index(defaults[f]) if f in defaults else 0,
-                    key=f"{key_prefix}_{f}",
-                    help=spec.descricao,
-                )
-                if sel != NOT_MAPPED:
-                    columns_map[f] = sel
-                    if origin.get(f) and sel == defaults.get(f):
-                        st.caption(f"↳ {origin[f]} — confira")
-
-    date_fmt = st.selectbox(
-        "Formato das datas", list(DATE_FORMATS), format_func=DATE_FORMATS.get,
-        index=list(DATE_FORMATS).index(saved.date_format) if saved and saved.date_format in DATE_FORMATS else 0,
-        key=f"{key_prefix}_datefmt",
-    )
-    mapping = ColumnMapping(columns=columns_map, constants=constants, date_format=date_fmt)
+    mapping = mapping_fields(profile, raw.columns, defaults, origin, key_prefix,
+                             date_format=saved.date_format if saved else "auto")
 
     # ------------------------------------------------------------ validação
     report = validate_mapping(raw.df, profile, mapping)
     if report.errors:
-        st.error("**O arquivo ainda não pode ser importado:**\n\n" + "\n".join(f"- {e}" for e in report.errors))
+        st.error("**O arquivo ainda não pode ser importado:**\n\n" + "\n".join(f"- {no_math(e)}" for e in report.errors))
     if report.warnings:
-        st.warning("**Atenção:**\n\n" + "\n".join(f"- {w}" for w in report.warnings))
+        st.warning("**Atenção:**\n\n" + "\n".join(f"- {no_math(w)}" for w in report.warnings))
     if report.ok and not report.warnings:
         st.success("Mapeamento completo.")
 
     normalized: pd.DataFrame | None = None
     if report.ok:
-        normalized = apply_mapping(raw.df, profile, mapping, header_row=raw.header_row)
+        normalized = apply_mapping(raw.df, profile, mapping, header_row=-1 if raw.pdf else raw.header_row)
         invalid = int((~normalized["valido"]).sum())
         with st.expander(f"Pré-visualização dos dados normalizados ({len(normalized) - invalid} válidos, {invalid} ignorados)"):
             show = normalized[["linha", "paciente", "tutor", "data", "veterinario", "procedimento", "valor",

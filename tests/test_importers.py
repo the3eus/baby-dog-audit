@@ -112,6 +112,23 @@ def test_suggest_mapping_leaves_unknown_headers_blank():
 def test_guess_audit_type():
     assert guess_audit_type(["Pet", "Valor autorizado", "Comissão"])[0] == AuditType.FINANCEIRA
     assert guess_audit_type(["Pet", "Tutor", "Data"])[0] == AuditType.OPERACIONAL
+    # Lista de vendas com "valor líquido" e "data de pagamento" continua sendo lista de atendimentos
+    sales = ["Data e hora da venda", "Animal", "Cliente", "Produto ou serviço", "Valor líquido", "Data de pagamento"]
+    assert guess_audit_type(sales)[0] == AuditType.OPERACIONAL
+    assert guess_audit_type(["Data", "Pet", "Serviço", "Tipo", "Valor", "Repasse"])[0] == AuditType.FINANCEIRA
+    assert guess_audit_type(["Data", "Pet", "Tutor", "Serviço", "Tipo de valor", "Valor"])[0] == AuditType.FINANCEIRA
+
+
+def test_fixed_status_for_whole_file_and_chip_is_not_a_record_code():
+    df = pd.DataFrame({"Pet": ["Thor"], "Quando": ["03/11/2026"], "Número do chip": ["963001"]})
+    profile = PROFILES[ProfileKey.PL_HISTORICO]
+    columns = {"paciente": "Pet", "data": "Quando"}
+    mapping = ColumnMapping(columns=columns, constants={"status": "GLOSADO"})
+    assert validate_mapping(df, profile, mapping).ok
+    assert apply_mapping(df, profile, mapping).iloc[0]["status"] == "GLOSADO"
+
+    report = validate_mapping(df, profile, ColumnMapping(columns={**columns, "id_externo": "Número do chip"}))
+    assert any("chip" in e for e in report.errors)
 
 
 def test_validate_reports_missing_required_and_recommended_fields():

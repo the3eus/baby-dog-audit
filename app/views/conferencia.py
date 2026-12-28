@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from app.ui.batch import batch_summary
 from app.ui.components import (
     audit_selector,
     badge_html,
@@ -53,6 +54,13 @@ st.markdown(
     "**Níveis de correspondência:** "
     + " · ".join(f"{MatchLevel(k).label.replace('Correspondência ', '')}: **{v}**" for k, v in levels.items())
 )
+private = resumo.get("por_tipo", {}).get(DivergenceType.PROVAVEL_PARTICULAR.value, 0)
+if private:
+    st.info(
+        f"**{private} atendimento(s) do SimplesVet parecem particulares**: o paciente não aparece em nenhum arquivo da "
+        "Petlove. Eles não contam como divergência. Para vê-los, marque *Provável particular* em *Tipos de ocorrência*."
+    )
+batch_summary(audit, db)
 if resumo.get("registros_ignorados"):
     st.warning(
         f"{resumo['registros_ignorados']} registro(s) foram ignorados por falta de dados obrigatórios "
@@ -71,7 +79,7 @@ present = [t for t in DivergenceType if counts.get(t.value)]
 st.markdown(" ".join(badge_html(t.value, counts[t.value]) for t in present), unsafe_allow_html=True)
 
 f1, f2 = st.columns([3, 1])
-default_types = [t.value for t in present if t != DivergenceType.CORRESPONDENTE]
+default_types = [t.value for t in present if t.is_divergence]
 selected = f1.multiselect(
     "Tipos de ocorrência",
     [t.value for t in present],

@@ -3,7 +3,7 @@ from collections import Counter
 import pytest
 
 from babydog_audit.demo import load_demo_table
-from babydog_audit.domain.enums import AuditType, DivergenceType, MatchLevel
+from babydog_audit.domain.enums import AuditType, DivergenceType, MatchLevel, Severity
 from babydog_audit.engine import AuditRules, ProcedureEquivalences, find_possible_duplicates, match_records, run_audit
 from babydog_audit.engine.scoring import score_pair
 from babydog_audit.importers.profiles import ProfileKey
@@ -194,10 +194,89 @@ def test_cancel_and_relaunch_is_not_duplicate(rules):
     assert find_possible_duplicates(df, rules) == []
 
 
-def test_same_external_id_is_duplicate(rules):
-    df = make_records([rec(id_externo="SV-1"), rec(paciente="Outro", tutor="Outro", id_externo="SV-1")])
-    dups = find_possible_duplicates(df, rules)
+def test_repeated_code_is_duplicate_only_for_same_patient_and_service(rules):
+    same = make_records([rec(id_externo="SV-1", valor="100,00"), rec(id_externo="SV-1", valor="120,00", data="09/03/2026")])
+    dups = find_possible_duplicates(same, rules)
     assert len(dups) == 1 and "SV-1" in dups[0].reason
+
+    # Uma venda reúne vários itens e até vários animais do mesmo cliente sob o mesmo código
+    sale = make_records([
+        rec(id_externo="SV-1"),
+        rec(id_externo="SV-1", procedimento="Hemograma completo"),
+        rec(id_externo="SV-1", paciente="Bidu"),
+    ])
+    assert find_possible_duplicates(sale, rules) == []
+
+
+def test_quote_is_not_a_sale(rules):
+    sv = make_records([rec(status="Orçamento"), rec(paciente="Fiona", tutor="Otávio Brandão", status="Orçamento")])
+    pl = make_records([rec(status="Realizado")], ProfileKey.PL_HISTORICO)
+    r = run_audit(sv, pl, rules)
+    by_patient = r.items.set_index("paciente")
+    assert by_patient.loc["Fiona", "gravidade"] == Severity.INFO and not by_patient.loc["Fiona", "requer_revisao"]
+    paired = r.items[r.items["registro_pl_id"].notna()].iloc[0]
+    assert paired["tipo"] == DivergenceType.STATUS_DIVERGENTE and "orçamento" in paired["detalhe"]
+
+
+def test_private_sales_are_separated_only_when_asked(rules):
+    base = rec()
+    sv = make_records([
+        base,
+        rec(paciente="Fiona", tutor="Otávio Brandão"),  # nunca aparece na Petlove
+        rec(data="25/03/2026", procedimento="Hemograma completo"),  # paciente do plano, lançamento esquecido
+    ])
+    pl = make_records([base], ProfileKey.PL_HISTORICO)
+
+    t = tipos(run_audit(sv, pl, rules))
+    assert t[DivergenceType.AUSENTE_PETLOVE] == 2 and t[DivergenceType.PROVAVEL_PARTICULAR] == 0
+
+    rules.separar_particulares = True
+    r = run_audit(sv, pl, rules)
+    t = tipos(r)
+    assert t[DivergenceType.PROVAVEL_PARTICULAR] == 1 and t[DivergenceType.AUSENTE_PETLOVE] == 1
+    private = r.items[r.items["tipo"] == DivergenceType.PROVAVEL_PARTICULAR].iloc[0]
+    assert private["paciente"] == "Fiona" and not private["requer_revisao"]
+    assert r.summary["divergencias"] == 1
+
+    # Paciente visto na Petlove fora do período comparado continua sendo do plano
+    everyone = make_records([base, rec(paciente="Fiona", tutor="Otávio Brandão", data="01/10/2026")], ProfileKey.PL_HISTORICO)
+    t = tipos(run_audit(sv, pl, rules, pacientes_petlove=everyone))
+    assert t[DivergenceType.PROVAVEL_PARTICULAR] == 0 and t[DivergenceType.AUSENTE_PETLOVE] == 2
+
+
+@pytest.mark.parametrize(
+    ("sv_values", "pl_values", "matches"),
+    [
+        ({"valor": "180,00"}, {"valor": "150,00", "coparticipacao": "30,00"}, True),  # total x partes
+        ({"valor": "30,00"}, {"valor": "150,00", "coparticipacao": "30,00"}, True),  # só o tutor pagou no caixa
+        ({"valor": "150,00", "coparticipacao": "30,00"}, {"valor": "180,00"}, True),
+        ({"valor": "180,00", "coparticipacao": "30,00"}, {"valor": "150,00"}, True),
+        ({"valor": "200,00"}, {"valor": "150,00", "coparticipacao": "30,00"}, False),
+        ({"valor": "180,00"}, {"valor": "150,00", "coparticipacao": "0,00"}, False),
+        ({"valor": "180,00"}, {"valor": "150,00"}, False),  # sem a coluna não há prova: aponta
+    ],
+)
+def test_split_between_repasse_and_coparticipacao(rules, sv_values, pl_values, matches):
+    r = run_audit(make_records([rec(**sv_values)]), make_records([rec(**pl_values)], ProfileKey.PL_HISTORICO), rules)
+    item = r.items.iloc[0]
+    assert item["tipo"] == (DivergenceType.CORRESPONDENTE if matches else DivergenceType.VALOR_DIVERGENTE)
+    assert ("Valores batem" in item["detalhe"]) == matches
+
+
+def test_denied_by_petlove_is_reported_as_glosado(rules):
+    sv = make_records([rec()])
+    pl = make_records([rec(status="Glosado", valor="0,00"), rec(paciente="Nina", tutor="Rui Castanho", status="Glosado")],
+                      ProfileKey.PL_HISTORICO)
+    r = run_audit(sv, pl, rules)
+    assert tipos(r)[DivergenceType.GLOSADO] == 2 and len(r.items) == 2
+    assert r.items["requer_revisao"].all()
+
+
+def test_missing_exam_explains_possible_reasons(rules):
+    r = run_audit(make_records([rec(procedimento="Hemograma completo")]),
+                  make_records([rec(data="25/03/2026")], ProfileKey.PL_HISTORICO), rules)
+    detail = r.items[r.items["tipo"] == DivergenceType.AUSENTE_PETLOVE].iloc[0]["detalhe"]
+    assert "sem laudo" in detail and "Extrato de glosa" in detail
 
 
 # ------------------------------------------------------------------ regras

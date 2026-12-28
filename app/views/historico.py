@@ -55,17 +55,20 @@ chosen = st.selectbox(
 )
 audit = db.get_audit(int(chosen))
 occ = db.load_occurrences(int(chosen))
+in_batch = "lote" in audit["resumo"]
+files = db.get_batch(int(audit["lote_id"]))["arquivos"] if in_batch else None
+out_of_period = db.load_out_of_period(int(chosen)) if in_batch else None
 suffix = "_FICTICIO" if audit["ficticio"] else ""
 st.download_button(
     "⬇️ Exportar para Excel",
-    data=export_audit_to_excel(occ, audit),
+    data=export_audit_to_excel(occ, audit, files=files, out_of_period=out_of_period),
     file_name=f"baby-dog-audit_auditoria_{chosen}_{audit['criado_em'][:10]}{suffix}.xlsx",
     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     type="primary",
 )
 st.caption(
-    "O Excel inclui paciente, tutor, data, veterinário, serviço, valor de cada sistema, tipo de divergência e "
-    "status da revisão, além de uma aba de resumo. Contém dados de pacientes: guarde-o em local seguro."
+    "O Excel inclui paciente, tutor, data, veterinário, serviço, valor de cada sistema, tipo de divergência, "
+    "status da revisão, arquivo e página de origem, além de uma aba de resumo. Contém dados de pacientes: guarde-o em local seguro."
 )
 
 st.subheader("Importações")

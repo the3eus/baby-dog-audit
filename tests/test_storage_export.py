@@ -1,9 +1,11 @@
 import io
 import sqlite3
+from pathlib import Path
 
 import pytest
 from openpyxl import load_workbook
 
+from babydog_audit.bulk.demo import run_pdf_demo
 from babydog_audit.demo import load_demo_into_db
 from babydog_audit.domain.enums import AuditType, ReviewDecision
 from babydog_audit.engine import AuditRules, run_audit
@@ -12,6 +14,7 @@ from babydog_audit.importers.profiles import ProfileKey
 from babydog_audit.integrations.base import NotImplementedIntegration, ReportRequest
 from babydog_audit.integrations.petlove.downloader import PetloveDownloader
 from babydog_audit.integrations.simplesvet.downloader import SimplesVetDownloader
+from babydog_audit.storage.db import Database
 
 
 def _run_demo_audit(db, audit_type="OPERACIONAL"):
@@ -112,6 +115,80 @@ def test_excel_export_contains_required_columns(db):
     assert ws.max_row == len(occ) + 1
     status_col = headers.index("Status da revisão")
     assert "Divergência justificada" in {row[status_col] for row in ws.iter_rows(min_row=2, values_only=True)}
+
+
+OLD_ROWS = """
+INSERT INTO importacoes (id, criado_em, arquivo, hash_sha256, origem, perfil, tipo_auditoria, tipo_arquivo,
+                         mapeamento_json, colunas_json, total_linhas, linhas_validas)
+VALUES (1, '2026-10-01 10:00:00', 'sv.csv', 'aa', 'SIMPLESVET', 'SV_ATENDIMENTOS', 'OPERACIONAL', 'csv',
+        '{"columns": {"paciente": "Animal", "data": "Dia"}}', '["Animal", "Dia"]', 1, 1),
+       (2, '2026-10-01 10:01:00', 'pl.xlsx', 'bb', 'PETLOVE', 'PL_HISTORICO', 'OPERACIONAL', 'xlsx',
+        '{"columns": {"paciente": "Pet", "data": "Data"}}', '["Pet", "Data"]', 1, 1);
+INSERT INTO registros_brutos (id, importacao_id, linha, dados_json)
+VALUES (1, 1, 2, '{"Animal": "Thor", "Dia": "03/09/2026"}'), (2, 2, 3, '{"Pet": "Thor", "Data": "03/09/2026"}');
+INSERT INTO registros_normalizados (id, importacao_id, bruto_id, linha, paciente, data, valor, status, valido)
+VALUES (1, 1, 1, 2, 'Thor', '2026-09-03', 180.5, 'REALIZADO', 1), (2, 2, 2, 3, 'Thor', '2026-09-03', 170.0, 'REALIZADO', 1);
+INSERT INTO auditorias (id, criado_em, tipo, importacao_simplesvet_id, importacao_petlove_id, regras_json, resumo_json)
+VALUES (1, '2026-10-01 10:02:00', 'OPERACIONAL', 1, 2, '{"date_tolerance_days": 1}', '{"divergencias": 1}');
+INSERT INTO ocorrencias (id, auditoria_id, tipo, gravidade, requer_revisao, registro_sv_id, registro_pl_id, paciente,
+                         valor_simplesvet, valor_petlove, detalhe)
+VALUES (1, 1, 'VALOR_DIVERGENTE', 'ALTA', 1, 1, 2, 'Thor', 180.5, 170.0, 'diferença');
+INSERT INTO revisoes (id, ocorrencia_id, decisao, comentario) VALUES (1, 1, 'ERRO_CONFIRMADO', 'corrigir');
+"""
+
+
+def _all_rows(conn):
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+    return {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY 1")] for t in tables}
+
+
+def test_older_database_is_updated_in_place_without_losing_anything(tmp_path):
+    path = tmp_path / "antigo.db"
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(Path(__file__).with_name("schema_antes_dos_lotes.sql").read_text(encoding="utf-8") + OLD_ROWS)
+    before = _all_rows(conn)
+    conn.close()
+
+    for _ in range(2):  # abrir de novo não muda nada
+        db = Database(path)
+        with db.connect() as conn:
+            after = _all_rows(conn)
+            assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        for table, rows in before.items():
+            assert len(after[table]) == len(rows)
+            for old, new in zip(rows, after[table], strict=True):
+                assert {k: new[k] for k in old} == old
+
+    raw = db.load_raw_record(2)
+    assert (raw["arquivo"], raw["pagina"], raw["linha"], raw["dados"]["Pet"]) == ("pl.xlsx", None, 3, "Thor")
+    occ = db.load_occurrences(1).iloc[0]
+    assert (occ["arquivo_sv"], occ["arquivo_pl"], occ["decisao"]) == ("sv.csv", "pl.xlsx", "ERRO_CONFIRMADO")
+    content = export_audit_to_excel(db.load_occurrences(1), db.get_audit(1))
+    assert load_workbook(io.BytesIO(content)).sheetnames == ["Resumo", "Ocorrências"]
+
+    assert run_pdf_demo(db).audits  # e a conferência em massa funciona no banco antigo
+    assert len(db.list_audits()) == 3 and db.get_audit(1)["resumo"] == {"divergencias": 1}
+
+
+def test_batch_excel_shows_file_page_and_what_was_left_out(db):
+    result = run_pdf_demo(db)
+    audit = db.get_audit(result.audits[AuditType.OPERACIONAL])
+    content = export_audit_to_excel(
+        db.load_occurrences(audit["id"]), audit, files=db.get_batch(result.batch_id)["arquivos"],
+        out_of_period=db.load_out_of_period(audit["id"]),
+    )
+    wb = load_workbook(io.BytesIO(content))
+    assert wb.sheetnames == ["Resumo", "Ocorrências", "Arquivos", "Fora do período"]
+    resumo = {r[0]: r[1] for r in wb["Resumo"].iter_rows(values_only=True)}
+    assert resumo["Fora do período comum (SimplesVet)"] == 2 and resumo["  Provável particular"] == 2
+    assert resumo["Já estavam em outro arquivo (SimplesVet)"] == 13
+    ws = wb["Ocorrências"]
+    col = {c.value: i for i, c in enumerate(ws[1])}
+    simba = next(r for r in ws.iter_rows(min_row=2, values_only=True) if r[col["Paciente"]] == "Simba")
+    assert simba[col["Arquivo (SimplesVet)"]] == "FICTICIO_simplesvet_atendimentos_2.pdf"
+    assert simba[col["Página (SimplesVet)"]] == 2 and simba[col["Arquivo (Petlove)"]] is None
+    assert wb["Arquivos"].max_row == 9 and wb["Fora do período"].max_row == 3
 
 
 def test_future_integrations_are_explicit_stubs(tmp_path):

@@ -54,3 +54,7 @@ Thumbs.db
 # Python portátil baixado pelo iniciar_windows.bat
 /python/
 python_tmp*
+
+# PDFs reais (só os fictícios de sample_data/ são versionados)
+*.pdf
+!sample_data/FICTICIO_*.pdf

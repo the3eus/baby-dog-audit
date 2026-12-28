@@ -11,7 +11,10 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from babydog_audit.domain.enums import DIVERGENCE_COLORS, DivergenceType, MatchLevel, ReviewDecision, Severity
+from babydog_audit.bulk.control import ControlResult
+from babydog_audit.domain.enums import DIVERGENCE_COLORS, DivergenceType, MatchLevel, ReviewDecision, Severity, Source
+from babydog_audit.normalization.dates import format_date_br
+from babydog_audit.normalization.money import format_brl
 
 EXPORT_COLUMNS: list[tuple[str, str]] = [
     ("paciente", "Paciente"),
@@ -32,6 +35,12 @@ EXPORT_COLUMNS: list[tuple[str, str]] = [
     ("tutor_petlove", "Tutor (Petlove)"),
     ("procedimento_petlove", "Serviço (Petlove)"),
     ("detalhe", "Detalhe"),
+    ("arquivo_sv", "Arquivo (SimplesVet)"),
+    ("pagina_sv", "Página (SimplesVet)"),
+    ("arquivo_pl", "Arquivo (Petlove)"),
+    ("pagina_pl", "Página (Petlove)"),
+    ("arquivo_relacionado", "Arquivo do registro repetido"),
+    ("pagina_relacionado", "Página do registro repetido"),
 ]
 
 _MONEY_FMT = '"R$" #,##0.00;[Red]-"R$" #,##0.00'
@@ -55,8 +64,65 @@ def build_export_frame(occurrences: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def export_audit_to_excel(occurrences: pd.DataFrame, audit: dict[str, Any]) -> bytes:
-    """Gera o arquivo Excel com abas 'Resumo' e 'Ocorrências'."""
+def batch_files_frame(files: pd.DataFrame) -> pd.DataFrame:
+    """Arquivos de uma conferência em massa, com rótulos em português (tela e Excel)."""
+
+    def money(value: Any) -> str:
+        return "—" if value is None or value != value else format_brl(value)
+
+    return pd.DataFrame({
+        "Sistema": files["origem"].map(lambda v: Source(v).label),
+        "Arquivo": files["arquivo"],
+        "Situação": files["situacao"],
+        "Total do PDF": files["conferencia"].map(lambda v: ControlResult(v).label if isinstance(v, str) else "—"),
+        "Registros": files["registros"],
+        "Soma lida": files["soma_valores"].map(money),
+        "Total impresso": files["total_pdf"].map(money),
+        "Já em outro arquivo": files["repetidos"],
+        "Fora do filtro": files["fora_do_filtro"],
+        "Observações": files["observacoes"].map(lambda v: v if isinstance(v, str) else ""),
+    })
+
+
+def out_of_period_frame(records: pd.DataFrame) -> pd.DataFrame:
+    """Registros que ficaram fora do período comum aos dois sistemas."""
+    return pd.DataFrame({
+        "Sistema": records["origem"].map(lambda v: Source(v).label),
+        "Data": records["data"].map(format_date_br),
+        "Paciente": records["paciente"],
+        "Tutor": records["tutor"],
+        "Serviço": records["procedimento"],
+        "Valor": records["valor"].map(lambda v: format_brl(v) if pd.notna(v) else "—"),
+        "Arquivo": records["arquivo"],
+        "Página": records["pagina"],
+    })
+
+
+def _batch_rows(info: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Linhas do Resumo sobre o que entrou e o que ficou de fora na conferência em massa."""
+    period = info["periodo"]
+    rows: list[tuple[str, Any]] = [
+        ("Período SimplesVet", period["SIMPLESVET"]),
+        ("Período Petlove", period["PETLOVE"]),
+        ("Período conferido", period["comum"] if period["limitado"] else "Tudo, mesmo fora do período comum"),
+    ]
+    for key, label in (("fora_do_periodo", "Fora do período comum"), ("repetidos", "Já estavam em outro arquivo"),
+                       ("fora_do_filtro", "Fora do filtro do plano")):
+        rows += [(f"{label} ({Source(s).label})", n) for s, n in info[key].items()]
+    return [*rows, ("Trocados pelo extrato de glosa (Petlove)", info["trocados_por_glosa"])]
+
+
+def export_audit_to_excel(
+    occurrences: pd.DataFrame,
+    audit: dict[str, Any],
+    *,
+    files: pd.DataFrame | None = None,
+    out_of_period: pd.DataFrame | None = None,
+) -> bytes:
+    """Gera o Excel com as abas 'Resumo' e 'Ocorrências'.
+
+    Na conferência em massa entram também 'Arquivos' e, se houver, 'Fora do período'.
+    """
     frame = build_export_frame(occurrences)
     wb = Workbook()
 
@@ -80,9 +146,10 @@ def export_audit_to_excel(occurrences: pd.DataFrame, audit: dict[str, Any]) -> b
         ("Pares conciliados", resumo.get("pares_conciliados")),
         ("Divergências", resumo.get("divergencias")),
         ("Exigem revisão", resumo.get("requer_revisao")),
-        ("", ""),
-        ("Ocorrências por tipo", ""),
     ]
+    if resumo.get("lote"):
+        rows += _batch_rows(resumo["lote"])
+    rows += [("", ""), ("Ocorrências por tipo", "")]
     for tipo, qtd in (resumo.get("por_tipo") or {}).items():
         rows.append((f"  {DivergenceType(tipo).label}", qtd))
     for r in rows:
@@ -127,9 +194,25 @@ def export_audit_to_excel(occurrences: pd.DataFrame, audit: dict[str, Any]) -> b
     for i, h in enumerate(headers, start=1):
         wo.column_dimensions[get_column_letter(i)].width = widths.get(h, max(14, len(h) + 2))
 
+    if files is not None:
+        _add_sheet(wb, "Arquivos", batch_files_frame(files))
+    if out_of_period is not None and not out_of_period.empty:
+        _add_sheet(wb, "Fora do período", out_of_period_frame(out_of_period))
+
     buffer = io.BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
+
+
+def _add_sheet(wb: Workbook, title: str, frame: pd.DataFrame) -> None:
+    ws = wb.create_sheet(title)
+    ws.append(list(frame.columns))
+    for record in frame.itertuples(index=False):
+        ws.append([_cell(v) for v in record])
+    for i, cell in enumerate(ws[1], start=1):
+        cell.fill, cell.font = _HEADER_FILL, _HEADER_FONT
+        ws.column_dimensions[get_column_letter(i)].width = {"Observações": 90, "Arquivo": 40}.get(cell.value, 20)
+    ws.freeze_panes = "A2"
 
 
 def _to_date(v: Any) -> date | None:

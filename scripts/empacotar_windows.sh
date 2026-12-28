@@ -15,8 +15,8 @@ unzip -q "$WORK/python.nupkg" -d "$WORK/nupkg"
 mv "$WORK/nupkg/tools" "$B/python"
 SP="$B/python/Lib/site-packages"
 
-# 2. Dependências (wheels Windows), sem pytest
-grep -v '^pytest' "$ROOT/requirements.txt" > "$WORK/req.txt"
+# 2. Dependências (wheels Windows), sem as de teste
+grep -vE '^(pytest|reportlab)' "$ROOT/requirements.txt" > "$WORK/req.txt"
 python3 -m pip install -q --target "$SP" --platform win_amd64 --python-version 3.12 \
   --implementation cp --abi cp312 --only-binary=:all: -r "$WORK/req.txt"
 rm -rf "$SP/bin"

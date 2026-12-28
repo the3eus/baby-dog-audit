@@ -29,6 +29,7 @@ inject_css()
 pages = {
     "Auditoria": [
         st.Page("views/dashboard.py", title="Dashboard", icon=":material/dashboard:", default=True),
+        st.Page("views/conferencia_massa.py", title="Conferência em massa (PDF)", icon=":material/library_add_check:"),
         st.Page("views/nova_auditoria.py", title="Nova auditoria", icon=":material/upload_file:"),
         st.Page("views/conferencia.py", title="Conferência", icon=":material/compare_arrows:"),
         st.Page("views/revisao.py", title="Revisão de divergências", icon=":material/fact_check:"),

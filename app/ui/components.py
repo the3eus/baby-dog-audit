@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from typing import Any
 
 import pandas as pd
@@ -31,6 +32,16 @@ def get_db() -> Database:
 
 def esc(value: Any) -> str:
     return html.escape("" if value is None else str(value))
+
+
+def md(value: Any) -> str:
+    """Texto vindo de arquivos dentro de markdown: "Valor (R$)" não pode virar fórmula, nem "_" virar itálico."""
+    return re.sub(r"([\\`*_\[\]$~<>|])", r"\\\1", "" if value is None else str(value))
+
+
+def no_math(text: str) -> str:
+    """Para mensagens que já trazem negrito de propósito: só impede que "R$" vire fórmula."""
+    return text.replace("$", "\\$")
 
 
 def page_header(title: str, subtitle: str = "") -> None:
@@ -107,16 +118,23 @@ def audit_selector(key: str) -> dict[str, Any] | None:
         ids,
         index=index,
         format_func=lambda i: audit_label(next(r for r in rows if int(r["id"]) == i)),
-        key=key,
+        key=f"{key}_{st.session_state.get('audit_switch', 0)}",
     )
     st.session_state["audit_id"] = int(chosen)
     return get_db().get_audit(int(chosen))
 
 
+def switch_audit(audit_id: int) -> None:
+    """Troca a auditoria mostrada na página atual. O seletor é recriado para acompanhar a troca."""
+    st.session_state["audit_id"] = int(audit_id)
+    st.session_state["audit_switch"] = st.session_state.get("audit_switch", 0) + 1
+    st.rerun()
+
+
 def no_audit_message() -> None:
-    st.info("Nenhuma auditoria executada ainda. Vá em **Nova auditoria** para importar os arquivos.")
-    if st.button("Ir para Nova auditoria", type="primary"):
-        st.switch_page("views/nova_auditoria.py")
+    st.info("Nenhuma conferência feita ainda. Envie os relatórios dos dois sistemas em **Conferência em massa**.")
+    if st.button("Ir para Conferência em massa", type="primary"):
+        st.switch_page("views/conferencia_massa.py")
 
 
 # ---------------------------------------------------------------- tabelas
@@ -157,6 +175,9 @@ def occurrences_for_display(occ: pd.DataFrame) -> pd.DataFrame:
     df["score"] = pd.to_numeric(df["score"], errors="coerce").map(lambda v: f"{v:.0f}" if pd.notna(v) else "—")
     for col in ("valor_simplesvet", "valor_petlove", "diferenca"):
         df[col] = df[col].map(lambda v: format_brl(v) if pd.notna(v) else "—")
+    for col in ("paciente", "tutor", "veterinario", "procedimento"):
+        if col in df:
+            df[col] = df[col].map(lambda v: v if _s(v) else "—")
     out = df[list(DISPLAY_COLUMNS)].rename(columns=DISPLAY_COLUMNS)
     out.index = occ["id"].astype(int).values
     out.index.name = "Nº"
@@ -202,8 +223,13 @@ def render_record_panel(title: str, record_id: Any, db: Database) -> None:
         ("Natureza", rec.get("natureza_valor")),
         ("Código", rec.get("id_externo")),
     ]
+    if rec.get("coparticipacao") is not None:
+        fields.insert(6, ("Coparticipação", format_brl(rec["coparticipacao"])))
     kv = "".join(f'<div class="k">{esc(k)}</div><div>{esc(v if v not in (None, "") else "—")}</div>' for k, v in fields)
-    origin = f"{raw['arquivo']} · linha {raw['linha']}" if raw else ""
+    origin = ""
+    if raw:
+        page = f" · página {raw['pagina']}" if raw["pagina"] else ""
+        origin = f"{raw['arquivo']}{page} · {'registro' if page else 'linha'} {raw['linha']}"
     st.markdown(
         f'<div class="bd-panel"><h4>{esc(title)}</h4><div class="bd-kv">{kv}</div>'
         f'<div style="color:#8A97B1;font-size:.75rem;margin-top:.6rem">Origem: {esc(origin)}</div></div>',

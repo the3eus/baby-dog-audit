@@ -8,16 +8,16 @@ from typing import Any
 import pandas as pd
 from rapidfuzz import fuzz
 
-from babydog_audit.domain.enums import AuditType, NaturezaValor
+from babydog_audit.domain.enums import AuditType, NaturezaValor, StatusAtendimento
 from babydog_audit.domain.fields import CANONICAL_FIELDS
-from babydog_audit.importers.profiles import ImportProfile
+from babydog_audit.importers.profiles import PROFILES, ImportProfile, ProfileKey
 from babydog_audit.normalization.dates import try_parse_date
 from babydog_audit.normalization.money import try_parse_brl
 from babydog_audit.normalization.status import normalize_natureza, normalize_status
 from babydog_audit.normalization.text import clean_display, is_blank, normalize_header, normalize_text, normalize_vet
 
 # Campos que aceitam um valor fixo para o arquivo inteiro (em vez de coluna).
-CONSTANT_FIELDS = {"natureza_valor"}
+CONSTANT_FIELDS = {"natureza_valor", "status"}
 
 NORMALIZED_COLUMNS = [
     "linha",
@@ -27,6 +27,7 @@ NORMALIZED_COLUMNS = [
     "veterinario",
     "procedimento",
     "valor",
+    "coparticipacao",
     "status",
     "status_original",
     "natureza_valor",
@@ -112,8 +113,20 @@ def suggest_mapping(columns: list[str], profile: ImportProfile) -> dict[str, str
 
 
 def guess_audit_type(columns: list[str]) -> tuple[AuditType, str]:
-    """Sugere se o relatório é operacional ou financeiro a partir dos cabeçalhos."""
-    hits = [c for c in columns if any(h in normalize_header(c) for h in _FINANCIAL_HEADER_HINTS)]
+    """Sugere se o relatório é operacional ou financeiro a partir dos cabeçalhos.
+
+    Um relatório com paciente E procedimento lista atendimentos, mesmo quando traz
+    colunas como "valor líquido" ou "data de pagamento"; só é tratado como financeiro
+    se também tiver uma coluna que diz a natureza de cada valor.
+    """
+    found = suggest_mapping(columns, PROFILES[ProfileKey.SV_FINANCEIRO])
+    if "natureza_valor" not in found and {"paciente", "procedimento"} <= found.keys():
+        return AuditType.OPERACIONAL, "O relatório lista paciente e procedimento em cada linha."
+    hits = [
+        c for c in columns
+        if any(h in normalize_header(c) for h in _FINANCIAL_HEADER_HINTS)
+        or normalize_header(c) in ("tipo de valor", "natureza do valor")
+    ]
     if hits:
         return AuditType.FINANCEIRA, "Colunas com termos financeiros: " + ", ".join(hits[:4])
     return AuditType.OPERACIONAL, "Nenhuma coluna com termos tipicamente financeiros foi encontrada."
@@ -152,6 +165,12 @@ def validate_mapping(df: pd.DataFrame, profile: ImportProfile, mapping: ColumnMa
 
     if mapping.constants.get("natureza_valor") and mapping.constants["natureza_valor"] not in NaturezaValor.__members__:
         report.errors.append("Natureza do valor fixa inválida.")
+    if mapping.constants.get("status") and mapping.constants["status"] not in StatusAtendimento.__members__:
+        report.errors.append("Status fixo inválido.")
+    if "chip" in normalize_header(mapping.columns.get("id_externo")):
+        report.errors.append(
+            "O número do chip identifica o animal, não o atendimento. Deixe **Código do registro** em branco."
+        )
 
     if report.errors:
         return report
@@ -165,6 +184,7 @@ def validate_mapping(df: pd.DataFrame, profile: ImportProfile, mapping: ColumnMa
     _check_parse_rate(
         df, mapping, "valor", report, try_parse_brl, required="valor" in profile.obrigatorios
     )
+    _check_parse_rate(df, mapping, "coparticipacao", report, try_parse_brl, required=False)
 
     for field_key in profile.obrigatorios:
         col = mapping.columns.get(field_key)
@@ -226,6 +246,7 @@ def apply_mapping(
     """
     get = lambda row, key: row.get(mapping.columns[key]) if mapping.columns.get(key) else None  # noqa: E731
     fixed_natureza = mapping.constants.get("natureza_valor")
+    fixed_status = mapping.constants.get("status")
     records: list[dict[str, Any]] = []
 
     for idx, row in df.iterrows():
@@ -242,8 +263,11 @@ def apply_mapping(
         valor_dec, err = try_parse_brl(get(row, "valor"))
         if err:
             problems.append(err)
+        copart_dec, err = try_parse_brl(get(row, "coparticipacao"))
+        if err:
+            problems.append(err)
         status_raw = clean_display(get(row, "status"))
-        status = normalize_status(status_raw)
+        status = StatusAtendimento[fixed_status] if fixed_status else normalize_status(status_raw)
 
         if fixed_natureza:
             natureza = NaturezaValor[fixed_natureza]
@@ -265,6 +289,7 @@ def apply_mapping(
                 "veterinario": vet,
                 "procedimento": proc,
                 "valor": float(valor_dec) if valor_dec is not None else None,
+                "coparticipacao": float(copart_dec) if copart_dec is not None else None,
                 "status": status.value,
                 "status_original": status_raw,
                 "natureza_valor": natureza.value if natureza else None,

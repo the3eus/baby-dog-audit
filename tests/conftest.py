@@ -8,7 +8,7 @@ from babydog_audit.importers.mapping import ColumnMapping, apply_mapping
 from babydog_audit.importers.profiles import PROFILES, ProfileKey
 from babydog_audit.storage.db import Database
 
-_FIELDS = ["paciente", "tutor", "data", "veterinario", "procedimento", "valor", "status", "id_externo", "natureza_valor"]
+_FIELDS = ["paciente", "tutor", "data", "veterinario", "procedimento", "valor", "coparticipacao", "status", "id_externo", "natureza_valor"]
 
 
 def make_records(rows: list[dict], profile: ProfileKey = ProfileKey.SV_ATENDIMENTOS) -> pd.DataFrame:

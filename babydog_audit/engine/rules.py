@@ -44,6 +44,12 @@ class AuditRules:
     # Se a 2ª melhor opção ficar a menos de X pontos e sobrar sem par, exige revisão.
     ambiguity_margin: float = 5.0
 
+    # O relatório de vendas do SimplesVet traz também clientes sem plano. Quando ligado,
+    # uma venda sem par cujo paciente nunca aparece na Petlove vira "provável particular"
+    # (informativo) em vez de "ausente na Petlove". Deixe desligado se o arquivo do
+    # SimplesVet já contém somente atendimentos do plano.
+    separar_particulares: bool = False
+
     # Possíveis duplicidades (dentro do mesmo arquivo)
     duplicate_name_min: float = 92.0
     duplicate_procedure_min: float = 90.0

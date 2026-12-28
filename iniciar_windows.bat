@@ -15,11 +15,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='Sil
 if not exist "python\python.exe" goto erro_python
 
 :deps
-if exist "python\deps_ok.txt" goto run
-echo Instalando dependencias, so na primeira vez. Pode levar alguns minutos...
+REM Reinstala quando a lista de dependencias muda (versao nova por cima da antiga)
+fc /b "requirements.txt" "python\deps_ok.txt" >nul 2>&1
+if not errorlevel 1 goto run
+echo Instalando dependencias. So acontece na primeira vez ou apos atualizar. Pode levar alguns minutos...
 python\python.exe -m pip install --disable-pip-version-check --no-warn-script-location -r requirements.txt
 if errorlevel 1 goto erro_deps
-echo ok> "python\deps_ok.txt"
+copy /y "requirements.txt" "python\deps_ok.txt" >nul
 
 :run
 echo.

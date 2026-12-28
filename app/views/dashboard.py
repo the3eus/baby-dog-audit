@@ -21,20 +21,20 @@ fictitious_banner(bool(m["ficticios"]))
 
 kpi_grid(
     [
-        ("Registros importados", f"{m['registros_importados']:,}".replace(",", "."), f"{m['importacoes']} arquivo(s)", PRIMARY),
+        ("Registros importados", f"{m['registros_importados']:,}".replace(",", "."), f"{m['importacoes']} importação(ões)", PRIMARY),
         ("Registros conferidos", f"{m['registros_conferidos']:,}".replace(",", "."), f"em {m['auditorias']} auditoria(s)", "#2EBD85"),
-        ("Divergências", m["divergencias"], "ocorrências ≠ correspondente", "#EF4444"),
+        ("Divergências", m["divergencias"], "ocorrências a analisar", "#EF4444"),
         ("Pendências", m["pendencias"], "aguardando decisão humana", "#FACC15"),
     ]
 )
 
 if audits.empty:
     st.info(
-        "Ainda não há auditorias. Em **Nova auditoria** você pode importar os relatórios do SimplesVet e "
-        "da Petlove — ou carregar os **dados fictícios** de demonstração."
+        "Ainda não há auditorias. Em **Conferência em massa** você envia todos os PDFs do SimplesVet e da Petlove "
+        "de uma vez, ou vê uma demonstração com **dados fictícios**."
     )
-    if st.button("Começar uma nova auditoria", type="primary"):
-        st.switch_page("views/nova_auditoria.py")
+    if st.button("Começar a conferência", type="primary"):
+        st.switch_page("views/conferencia_massa.py")
     st.stop()
 
 last = audits.iloc[0]

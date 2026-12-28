@@ -11,6 +11,8 @@ gatherUsageStats = false
 
 [client]
 toolbarMode = "minimal"
+# Sem os botões "Ask Google/ChatGPT" na tela de erro: eles mandariam o texto do erro para fora
+showErrorLinks = false
 
 [theme]
 base = "dark"

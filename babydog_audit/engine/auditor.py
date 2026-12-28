@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Hashable
 
 import pandas as pd
+from rapidfuzz import fuzz, process
 
 from babydog_audit.domain.enums import (
     AuditType,
@@ -52,6 +53,7 @@ OCCURRENCE_COLUMNS = [
 # mesmo atendimento; só depois faz sentido afirmar divergência de valor/status.
 _PRIORITY = [
     DivergenceType.REVISAO_HUMANA,
+    DivergenceType.GLOSADO,
     DivergenceType.STATUS_DIVERGENTE,
     DivergenceType.VALOR_DIVERGENTE,
     DivergenceType.CORRESPONDENTE,
@@ -89,11 +91,16 @@ def run_audit(
     petlove_df: pd.DataFrame,
     rules: AuditRules | None = None,
     audit_type: AuditType = AuditType.OPERACIONAL,
+    *,
+    pacientes_petlove: pd.DataFrame | None = None,
 ) -> AuditResult:
     """Compara os registros normalizados dos dois sistemas.
 
     Os DataFrames devem estar no formato de ``importers.apply_mapping`` e o
     índice deve identificar cada registro (no app, é o id do SQLite).
+
+    ``pacientes_petlove``: todos os registros da Petlove, inclusive os que ficaram fora do
+    período comparado. Serve só para saber se um paciente é do plano (``separar_particulares``).
     """
     rules = rules or AuditRules()
     sv = records_from_df(simplesvet_df)
@@ -126,11 +133,16 @@ def run_audit(
     # 3) Registros sem correspondência
     naturezas_sv = {r.get("natureza_valor") for r in sv.values()}
     naturezas_pl = {r.get("natureza_valor") for r in pl.values()}
+    conhecidos_pl = None
+    if rules.separar_particulares:
+        todos_pl = pl if pacientes_petlove is None else records_from_df(pacientes_petlove)
+        conhecidos_pl = _KnownPatients(todos_pl, rules)
     for lid in outcome.unmatched_left:
         if lid in absorbed_sv:
             continue
         items.append(
-            _missing_item(sv[lid], lid, Source.SIMPLESVET, outcome.best_left.get(lid), pl, audit_type, naturezas_pl)
+            _missing_item(sv[lid], lid, Source.SIMPLESVET, outcome.best_left.get(lid), pl, audit_type, naturezas_pl,
+                          conhecidos_pl)
         )
     for rid in outcome.unmatched_right:
         if rid in absorbed_pl:
@@ -153,22 +165,30 @@ def run_audit(
 def _classify_pair(pair: MatchedPair, s: dict, p: dict, rules: AuditRules) -> dict[str, Any]:
     flags: list[DivergenceType] = []
     notes: list[str] = []
-    cancel = StatusAtendimento.CANCELADO.value
-    unknown = StatusAtendimento.DESCONHECIDO.value
+    st_s, st_p = _status(s), _status(p)
 
-    if s.get("status") != p.get("status") and cancel in (s.get("status"), p.get("status")):
-        other = p.get("status") if s.get("status") == cancel else s.get("status")
-        if other != unknown:
-            flags.append(DivergenceType.STATUS_DIVERGENTE)
-            quem = _em(Source.SIMPLESVET) if s.get("status") == cancel else _em(Source.PETLOVE)
-            notes.append(f"Cancelado apenas {quem} (SimplesVet: {s.get('status_original') or '—'}; "
-                         f"Petlove: {p.get('status_original') or '—'}).")
+    if st_s.nao_efetivado != st_p.nao_efetivado and StatusAtendimento.DESCONHECIDO not in (st_s, st_p):
+        flags.append(DivergenceType.STATUS_DIVERGENTE)
+        quem = _em(Source.SIMPLESVET) if st_s.nao_efetivado else _em(Source.PETLOVE)
+        oque = "Consta só como orçamento" if StatusAtendimento.ORCAMENTO in (st_s, st_p) else "Cancelado apenas"
+        notes.append(f"{oque} {quem} (SimplesVet: {s.get('status_original') or '—'}; "
+                     f"Petlove: {p.get('status_original') or '—'}).")
+
+    if st_p == StatusAtendimento.GLOSADO and not st_s.nao_efetivado:
+        flags.append(DivergenceType.GLOSADO)
+        notes.append("A Petlove recusou o pagamento. Só existe um recurso por procedimento, com prazo no "
+                     "calendário da Petlove.")
 
     vs, vp = _num(s.get("valor")), _num(p.get("valor"))
     diff = round(vs - vp, 2) if vs is not None and vp is not None else None
     if diff is not None and not rules.value_within_tolerance(vs, vp):
-        flags.append(DivergenceType.VALOR_DIVERGENTE)
-        notes.append(f"Valor SimplesVet {format_brl(vs)} x Petlove {format_brl(vp)} (diferença {format_brl(diff)}).")
+        split = _split_explanation(s, p, rules)
+        if split:
+            notes.append(split)
+        elif DivergenceType.GLOSADO not in flags:
+            flags.append(DivergenceType.VALOR_DIVERGENTE)
+            notes.append(
+                f"Valor SimplesVet {format_brl(vs)} x Petlove {format_brl(vp)} (diferença {format_brl(diff)}).")
 
     level = pair.score.level
     if level == MatchLevel.INCERTA:
@@ -181,7 +201,7 @@ def _classify_pair(pair: MatchedPair, s: dict, p: dict, rules: AuditRules) -> di
     tipo = next((t for t in _PRIORITY if t in flags), DivergenceType.CORRESPONDENTE)
     if tipo == DivergenceType.CORRESPONDENTE:
         gravidade = Severity.INFO
-    elif tipo in (DivergenceType.STATUS_DIVERGENTE, DivergenceType.VALOR_DIVERGENTE):
+    elif tipo in (DivergenceType.STATUS_DIVERGENTE, DivergenceType.VALOR_DIVERGENTE, DivergenceType.GLOSADO):
         gravidade = Severity.ALTA
     else:
         gravidade = Severity.MEDIA
@@ -215,6 +235,33 @@ def _classify_pair(pair: MatchedPair, s: dict, p: dict, rules: AuditRules) -> di
         "detalhe": detail,
         "componentes": {k: round(v, 1) for k, v in pair.score.components.items()},
     }
+
+
+def _split_explanation(s: dict, p: dict, rules: AuditRules) -> str | None:
+    """Explica uma diferença que é só a divisão entre repasse e coparticipação.
+
+    O SimplesVet pode registrar o total ou só o que o tutor pagou, e a Petlove só o
+    repasse (ver docs/pesquisa/petlove.md). Exige a coluna de coparticipação: sem ela
+    não há como provar o motivo, e a diferença continua sendo apontada.
+    """
+    vs, vp = _num(s.get("valor")), _num(p.get("valor"))
+    cs, cp = _num(s.get("coparticipacao")), _num(p.get("coparticipacao"))
+    same = rules.value_within_tolerance
+    if cp:
+        if same(vs, vp + cp):
+            return (f"Valores batem: {format_brl(vs)} no SimplesVet = repasse {format_brl(vp)} + "
+                    f"coparticipação {format_brl(cp)} na Petlove.")
+        if same(vs, cp):
+            return (f"Valores batem: o SimplesVet registra só a coparticipação ({format_brl(cp)}); "
+                    f"o repasse da Petlove é {format_brl(vp)}.")
+    if cs:
+        if same(vs + cs, vp):
+            return (f"Valores batem: {format_brl(vs)} + coparticipação {format_brl(cs)} no SimplesVet = "
+                    f"{format_brl(vp)} na Petlove.")
+        if same(vs - cs, vp):
+            return (f"Valores batem: {format_brl(vs)} no SimplesVet, menos a coparticipação "
+                    f"{format_brl(cs)}, = {format_brl(vp)} na Petlove.")
+    return None
 
 
 def _difference_notes(s: dict, p: dict, pair: MatchedPair) -> list[str]:
@@ -295,25 +342,39 @@ def _missing_item(
     other_records: dict[Hashable, dict],
     audit_type: AuditType,
     other_naturezas: set,
+    known_patients: _KnownPatients | None = None,
 ) -> dict[str, Any]:
     is_sv = source == Source.SIMPLESVET
     other = Source.PETLOVE if is_sv else Source.SIMPLESVET
-    cancelled = rec.get("status") == StatusAtendimento.CANCELADO.value
+    status = _status(rec)
 
     if audit_type == AuditType.FINANCEIRA and rec.get("natureza_valor") not in other_naturezas:
         tipo, gravidade, revisar = DivergenceType.SEM_CONTRAPARTE, Severity.INFO, False
         detail = (f"Natureza '{rec.get('natureza_valor')}' não existe no arquivo {_de(other)}; "
                   "valores de naturezas diferentes não são comparados.")
-    elif cancelled:
+    elif status.nao_efetivado:
         tipo = DivergenceType.AUSENTE_PETLOVE if is_sv else DivergenceType.AUSENTE_SIMPLESVET
         gravidade, revisar = Severity.INFO, False
-        detail = f"Cancelado {_em(source)}; a ausência {_em(other)} é esperada."
+        situacao = "Orçamento" if status == StatusAtendimento.ORCAMENTO else "Cancelado"
+        detail = f"{situacao} {_em(source)}; a ausência {_em(other)} é esperada."
+    elif is_sv and known_patients is not None and not known_patients.has(rec):
+        tipo, gravidade, revisar = DivergenceType.PROVAVEL_PARTICULAR, Severity.BAIXA, False
+        detail = ("O paciente não aparece em nenhum registro da Petlove deste lote: provável atendimento "
+                  "particular. Se ele tem plano, pode ser um lançamento esquecido.")
     else:
         tipo = DivergenceType.AUSENTE_PETLOVE if is_sv else DivergenceType.AUSENTE_SIMPLESVET
         gravidade, revisar = Severity.ALTA, True
         detail = f"Registro {_de(source)} sem correspondência {_em(other)}."
+        if status == StatusAtendimento.GLOSADO:
+            tipo = DivergenceType.GLOSADO
+            detail += " A Petlove recusou o pagamento; só existe um recurso por procedimento."
+        if is_sv:
+            detail += " " + _petlove_absence_hint(rec)
+        else:
+            detail += (" Uma venda excluída no SimplesVet some da lista sem deixar status de cancelada; "
+                       "confira em Consultas > Log.")
 
-    if best is not None and tipo != DivergenceType.SEM_CONTRAPARTE:
+    if best is not None and tipo not in (DivergenceType.SEM_CONTRAPARTE, DivergenceType.PROVAVEL_PARTICULAR):
         near = other_records.get(best[0], {})
         near_date = near.get("data").strftime("%d/%m/%Y") if near.get("data") else "—"
         detail += (f" Candidato mais próximo (abaixo do limiar): {near.get('paciente') or '—'} / "
@@ -351,9 +412,7 @@ def _missing_item(
 def _summary(sv_df, pl_df, sv, pl, outcome, items: pd.DataFrame, audit_type: AuditType) -> dict[str, Any]:
     by_type = Counter(items["tipo"]) if not items.empty else Counter()
     by_level = Counter(p.score.level.value for p in outcome.pairs)
-    divergencias = int(
-        (items["tipo"] != DivergenceType.CORRESPONDENTE.value).sum() if not items.empty else 0
-    )
+    divergencias = sum(n for t, n in by_type.items() if DivergenceType(t).is_divergence)
     return {
         "tipo_auditoria": audit_type.value,
         "registros_simplesvet": int(len(sv_df)),
@@ -367,6 +426,53 @@ def _summary(sv_df, pl_df, sv, pl, outcome, items: pd.DataFrame, audit_type: Aud
         "por_tipo": {t.value: int(by_type.get(t.value, 0)) for t in DivergenceType},
         "por_nivel": {lvl.value: int(by_level.get(lvl.value, 0)) for lvl in MatchLevel if lvl != MatchLevel.NENHUMA},
     }
+
+
+_EXAM_WORDS = ("exame", "hemograma", "raio x", "radiograf", "ultrass", "laborat", "bioquim", "citolog", "urin")
+
+
+def _petlove_absence_hint(rec: dict) -> str:
+    """A Petlove tira do histórico o que foi cancelado, glosado ou está sem laudo."""
+    reasons = ["não foi lançado", "foi glosado (veja o Extrato de glosa)", "foi cancelado na Petlove"]
+    if any(w in (rec.get("procedimento_norm") or "") for w in _EXAM_WORDS):
+        reasons.insert(1, "é exame sem laudo anexado")
+    return "Motivos possíveis: " + ", ".join(reasons[:-1]) + f" ou {reasons[-1]}."
+
+
+def _status(rec: dict) -> StatusAtendimento:
+    return StatusAtendimento(rec.get("status") or StatusAtendimento.DESCONHECIDO.value)
+
+
+class _KnownPatients:
+    """Responde se um paciente do SimplesVet aparece em algum registro da Petlove."""
+
+    def __init__(self, records: dict[Hashable, dict], rules: AuditRules) -> None:
+        self._rules = rules
+        self._tutors: dict[str, set[str]] = {}  # paciente -> tutores
+        for r in records.values():
+            if r.get("paciente_norm"):
+                self._tutors.setdefault(r["paciente_norm"], set()).add(r.get("tutor_norm") or "")
+        self._names = list(self._tutors)
+        self._cache: dict[tuple[str, str], bool] = {}
+
+    def has(self, rec: dict) -> bool:
+        key = (rec.get("paciente_norm") or "", rec.get("tutor_norm") or "")
+        if key not in self._cache:
+            self._cache[key] = self._lookup(*key)
+        return self._cache[key]
+
+    def _lookup(self, paciente: str, tutor: str) -> bool:
+        if not paciente:
+            return True  # sem nome não dá para afirmar que é particular
+        for name, _score, _i in process.extract(
+            paciente, self._names, scorer=fuzz.token_sort_ratio, score_cutoff=self._rules.min_paciente_forte, limit=None
+        ):
+            for other in self._tutors[name]:
+                if not tutor or not other:
+                    return True
+                if max(fuzz.token_sort_ratio(tutor, other), fuzz.token_set_ratio(tutor, other)) >= self._rules.min_tutor_provavel:
+                    return True
+        return False
 
 
 def _num(v: Any) -> float | None:
